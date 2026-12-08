@@ -300,7 +300,7 @@ def decide_deliverable(db: Database, deliverable_id: str, decision: str, feedbac
 
 
 def pending_approvals(db: Database, project_id: str) -> List[Dict[str, Any]]:
-    return Store(db).rows("deliverables", "project_id=? AND visible=1 AND status='pending'", (project_id,), "delivered_at")
+    return Store(db).rows("deliverables", "project_id=? AND visible=1 AND status IN ('pending','submitted','under_review')", (project_id,), "delivered_at")
 
 
 def set_milestone(db: Database, milestone_id: str, **fields: Any) -> Dict[str, Any]:

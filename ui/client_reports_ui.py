@@ -44,7 +44,12 @@ def build_client_reports(win) -> None:
     for key, ic, fn, primary in (("cr_save", "check", lambda: save_summary(win), False), ("cr_approve", "check", lambda: approve(win), True), ("cr_open", "eye", lambda: open_html(win), False),
                                  ("cr_pdf", "download", lambda: export_pdf(win), False), ("cr_copy", "copy", lambda: copy_summary(win), False)):
         b = GlassButton(S[key], win.theme, primary=primary, icon=ic); b.clicked.connect(lambda _c=False, f=fn: f()); r2.addWidget(b)
-    ll.addLayout(r2); body.addWidget(left, 3)
+    r3 = QHBoxLayout(); r3.setSpacing(6)
+    from . import mail_ui
+    for label, ic, fn in ((tr("ارسال ایمیل", "Send e-mail"), "check", lambda: _send(win)), (tr("تنظیم ایمیل", "E-mail setup"), "settings", lambda: mail_ui.SmtpDialog(win).exec_()),
+                          (tr("زمان‌بندی", "Schedule"), "calendar", lambda: _schedule(win)), (tr("پورتال کلاینت", "Client portal"), "eye", lambda: _portal(win)), (tr("کپی لینک پورتال", "Copy portal link"), "copy", lambda: _copy_link(win))):
+        b = GlassButton(label, win.theme, icon=ic); b.clicked.connect(lambda _c=False, f=fn: f()); r3.addWidget(b)
+    ll.addLayout(r3); body.addWidget(left, 3)
     right = win.card(); rl = QVBoxLayout(right); rl.setContentsMargins(14, 12, 14, 12); rl.addWidget(win.label(S["cr_history"], 11, True))
     win.cr_list = QListWidget(); win.cr_list.setMinimumHeight(280); win.cr_list.currentItemChanged.connect(lambda *_a: _load_selected(win)); rl.addWidget(win.cr_list, 1); body.addWidget(right, 2)
     lay.addLayout(body, 1)
@@ -174,3 +179,33 @@ def export_pdf(win, dest: Optional[str] = None, report_id: Optional[str] = None)
 def copy_summary(win) -> None:
     from PyQt5.QtWidgets import QApplication
     QApplication.clipboard().setText(win.cr_text.toPlainText()); win.toast(S["dr_copied"])
+
+
+def _send(win, report_id: Optional[str] = None) -> None:
+    from . import mail_ui
+    r = _current(win, report_id)
+    if r is None:
+        win.toast(S["cu_pick"]); return
+    mail_ui.send_report_ui(win, r["id"])
+    _fill_list(win, r["id"])
+
+
+def _schedule(win) -> None:
+    from . import mail_ui
+    pid = win.cr_proj.currentData()
+    if not pid:
+        win.toast(S["sp_need_project"]); return
+    mail_ui.ScheduleDialog(win, pid).exec_()
+
+
+def _portal(win) -> None:
+    from . import mail_ui
+    on = mail_ui.toggle_portal(win)
+    win.toast(tr("پورتال روشن شد (فقط روی همین رایانه)", "Portal is on (this computer only)") if on else tr("پورتال خاموش شد", "Portal is off"))
+
+
+def _copy_link(win) -> None:
+    from . import mail_ui
+    pid = win.cr_proj.currentData()
+    if pid:
+        mail_ui.copy_portal_link(win, pid)

@@ -162,6 +162,7 @@ class ListColumn(QListWidget):
         m = QMenu(win)
         m.addAction(S["edit"], lambda: self._edit(it))
         m.addAction(S["ls_star"], lambda: (L.star(db, eid), refresh_lists(win)))
+        m.addAction(tr("پیوست‌ها…", "Attachments…"), lambda: _attach(win, eid))
         m.addAction(S["add_subtask"], lambda: _add_sub(win, eid))
         m.addAction(S["ls_split"], lambda: _split(win, eid))
         m.addAction(S["ls_indent"], lambda: (L.indent(db, eid), refresh_lists(win)))
@@ -170,8 +171,15 @@ class ListColumn(QListWidget):
         for l in L.lists(db):
             if l["id"] != self.list_id:
                 mv.addAction(l["name"], lambda lid=l["id"]: (L.move(db, eid, lid, 0), refresh_lists(win)))
-        m.addAction(S["delete"], lambda: (L.delete_task(db, eid), refresh_lists(win)))
+        m.addAction(S["delete"], lambda: (__import__("worktracker.services.attachments", fromlist=["x"]).purge_task_tree(db, win.data_dir, eid), L.delete_task(db, eid), refresh_lists(win)))
         m.exec_(self.viewport().mapToGlobal(pos))
+
+
+def _attach(win, eid: str) -> None:
+    from .attach_ui import ItemAttachDialog
+    e = win.db.get(TimeEntry, eid)
+    if e is not None:
+        ItemAttachDialog(win, eid, "checklist" if e.parent_id else "task", e.title).exec_(); refresh_lists(win)
 
 
 def _add_sub(win, parent_id: str) -> None:
@@ -261,6 +269,7 @@ def refresh_lists(win) -> None:
         if it is not None and it.widget() is not None:
             it.widget().deleteLater()
     from PyQt5.QtGui import QColor, QFont
+    from ..services import attachments as _at
     for l in L.lists(db):
         card = win.card(); v = QVBoxLayout(card); v.setContentsMargins(12, 10, 12, 12); v.setSpacing(8); card.setMinimumWidth(290)
         o, d = L.counts(db, l["id"])
@@ -271,11 +280,12 @@ def refresh_lists(win) -> None:
         v.addLayout(top)
         edit = QLineEdit(placeholderText=S["ls_add_hint"]); edit.returnPressed.connect(lambda ed=edit, x=l: _quick_add(win, x["id"], ed)); v.addWidget(edit)
         col = ListColumn(win, l["id"]); col._loading = True
+        _ids = [x.id for e0 in L.tasks(db, l["id"]) for x in [e0] + L.children(db, e0.id)]; _cnt = _at.counts(db, _ids)
         for e in L.tasks(db, l["id"]):
             for sub, depth in [(e, 0)] + [(c, 1) for c in L.children(db, e.id) if c.column != "cancelled"]:
                 due = f"   ·   {format_jalali(to_tehran(sub.due_utc).date())}" if sub.due_utc else ""
                 est = f"   ·   {sub.estimated_min}{S['min'][0]}" if sub.estimated_min else ""
-                item = QListWidgetItem(to_fa_digits(("      ↳ " if depth else "") + ("★ " if sub.important else "") + sub.title + est + due))
+                item = QListWidgetItem(to_fa_digits(("      ↳ " if depth else "") + ("★ " if sub.important else "") + sub.title + est + due + (f"   📎{_cnt[sub.id]}" if _cnt.get(sub.id) else "")))
                 item.setData(Qt.UserRole, sub.id)
                 if depth:
                     item.setData(Qt.UserRole + 1, "child")

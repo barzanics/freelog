@@ -711,5 +711,6 @@ EN = {
     "cl_vis_flagged": 'Only items I flag',
     "cl_silence": 'Silence alert after (days)',
     "about": 'About',
+    "vault": 'Passwords',
     "palette": "Command…", "need_title": "Enter a title",
 }

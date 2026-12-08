@@ -12,7 +12,7 @@ from typing import Callable, Optional, Tuple
 from PyQt5.QtCore import QTimer
 from PyQt5.QtWidgets import QApplication
 
-from ..core.persian import now_utc, to_tehran
+from ..core.persian import tr, now_utc, to_tehran
 from ..services import routines as routines_svc, task_reminders
 from ..services.activity import foreground_window
 from ..services.activity import classify
@@ -102,12 +102,15 @@ class Runtime:
         QTimer.singleShot(4000, _safe(self._startup_shot))                    # the very first picture is taken right after launch
         QTimer.singleShot(25000, _safe(self.auto_backup))
         QTimer.singleShot(8000, _safe(self.morning_check))
+        QTimer.singleShot(3000, _safe(self.start_portal))
 
     def stop(self) -> None:
         for t in self.timers.values():
             t.stop()
         try:
             self.ledger.flush(); self.auto.finish(); self.auto.flush_hour()
+            if getattr(self.win, "portal", None) is not None:
+                self.win.portal.stop()
         except Exception:  # noqa: BLE001
             log.exception("shutdown flush failed")
 
@@ -358,8 +361,25 @@ class Runtime:
             if self.win.theme.fx is not None:
                 self.win.theme.fx.play("warn")
 
+    def report_schedule_tick(self) -> int:
+        """Create the report drafts that are due today (never sends unless a project has auto-send switched on)."""
+        from ..services import scheduler
+        made = scheduler.run(self.db, self.win.data_dir)
+        if made:
+            self.win.toast(tr(f"{len(made)} پیش‌نویس گزارش آماده‌ی بازبینی است", f"{len(made)} report draft(s) ready for your review"))
+        return len(made)
+
+    def start_portal(self) -> None:
+        if self.db.get_setting("portal_enabled", False):
+            from . import mail_ui
+            mail_ui.toggle_portal(self.win, True)
+
     def _hour_tick(self) -> None:
         self.win.update_catchup_badge()
+        try:
+            self.report_schedule_tick()
+        except Exception:  # noqa: BLE001
+            log.exception("report schedule failed")
         self.morning_check()
         now = to_tehran(now_utc())
         if self._last_tip_hour != now.hour:

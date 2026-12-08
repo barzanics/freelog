@@ -125,3 +125,8 @@ Planned: e-mail sending, local client portal, scheduler, promise / client-health
 
 # v7 UI (written from the supplied mockups; painting not visually verified here)
 FreeLog shell + dashboard cards, calendar grids and month, check-in popup, event alert. Not built: e-mail sending, local portal, scheduler, promise / client-health screens, 12 themes x 6 modes.
+
+# v7 additions (latest)
+Done + tested: vault, tray menu, nudges, profile, autostart, mailer, portal (real localhost HTTP), scheduler, communication / scope / deliverable services.
+Services without screens: communication, scope, deliverable center. Not built: risk centre with forecast confidence, per-project disclosure policy, local measurement dashboard, one-click client update, 12 themes x 6 modes.
+All painting code (FreeLog Blue shell, cards, calendar) is written from the mockups and logic-tested, but has not been seen on a real display.

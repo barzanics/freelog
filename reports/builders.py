@@ -192,7 +192,7 @@ def build(db: Database, project_id: str, kind: str = "weekly", start: Optional[d
     next_plan = [{"title": t.title, "due": _iso(us.to_client_tz(t.due_utc, tz).date()) if t.due_utc else None, "estimate_h": round((t.estimated_min or 0) / 60, 1)} for t in plan[:8]]
     store = Store(db)
     dels = [d for d in store.rows("deliverables", "project_id=? AND visible=1", (project_id,), "delivered_at")]
-    pending = [d["title"] for d in dels if d["status"] == "pending"]
+    pending = [d["title"] for d in dels if d["status"] in ("pending", "submitted", "under_review")]
     commitments = [{"text": x["text"], "due": _iso(dt.datetime.fromisoformat(x["due"]).date()) if x["due"] else None} for x in ops.promises(db, p.client_id, "open")
                    if p.client_id and (not x["project_id"] or x["project_id"] == project_id)][:6]
     meetings = [{"at": _iso(us.to_client_tz(dt.datetime.fromisoformat(m["at"]), tz).date()), "minutes": m["minutes"], "summary": m["summary"], "actions": [i.get("text", "") for i in m["action_items"]]}
@@ -201,7 +201,7 @@ def build(db: Database, project_id: str, kind: str = "weekly", start: Optional[d
     risks = [{"title": r["title"], "level": r["level"], "mitigation": r["mitigation"]} for r in ops.risk_register(db, project_id, only_visible=True)]
     fc = ph.forecast(db, project_id, now)
     scope = ph.scope_creep(db, project_id) if (prefs["show_scope"] or opts.get("include_scope")) else None
-    decisions = [{"title": d["title"], "kind": "approval"} for d in dels if d["status"] == "pending"] + [{"title": t.title, "kind": "decision"} for t in vis if "decision" in {x.lower() for x in t.tags} and not ph.is_done(t)]
+    decisions = [{"title": d["title"], "kind": "approval"} for d in dels if d["status"] in ("pending", "submitted", "under_review")] + [{"title": t.title, "kind": "decision"} for t in vis if "decision" in {x.lower() for x in t.tags} and not ph.is_done(t)]
     comparison = [{"label": "Hours", "current": round((bill + nonb) / 3600, 1), "previous": round((pbill + pnonb) / 3600, 1)},
                   {"label": "Billable hours", "current": round(bill / 3600, 1), "previous": round(pbill / 3600, 1)},
                   {"label": "Tasks completed", "current": len(done), "previous": len([t for t in vis if not t.parent_id and ph.is_done(t) and t.completed_at and plo <= t.completed_at < phi])}]

@@ -475,6 +475,104 @@ class UiStubTests(unittest.TestCase):
         e = self.db.get(TE, blk["id"]); self.assertEqual((e.start_utc, e.end_utc), (blk["start"] + _dt.timedelta(hours=2), blk["end"] + _dt.timedelta(hours=3)))
         w.goto("calendar"); self.assertEqual(w.sidebar.active, "calendar"); self.assertNoLoggedErrors()
 
+    def test_email_schedule_and_portal_controls(self):
+        import datetime as _dt
+        from worktracker.core.crm import Store
+        from worktracker.core.models import Project, TimeEntry as TE
+        from worktracker.core.persian import now_utc as _now
+        from worktracker.reports import service
+        from worktracker.services import mailer, scheduler
+        from worktracker.ui import mail_ui
+        from worktracker.tests.test_delivery import FakeSmtp
+        w = self.win; p = self.db.all(Project)[0]; w.db.set_setting("portal_port", 0)
+        self.db.save(TE(title="Work", start_utc=_now() - _dt.timedelta(hours=3), end_utc=_now() - _dt.timedelta(hours=1), project_id=p.id, billable=True))
+        mail_ui.save_smtp_values(w, {"host": "smtp.example.com", "port": 587, "user": "me", "password": "pw", "security": "starttls", "from_name": "Me", "from_email": "me@barzanics.test", "bcc_self": True})
+        with self.assertRaises(mailer.MailError): mail_ui.save_smtp_values(w, {"from_email": "bad"})
+        r = service.generate(self.db, w.data_dir, p.id, "weekly"); FakeSmtp.sent, FakeSmtp.fail_for = [], set(); mail_ui.smtp_factory = FakeSmtp
+        self.assertIsNone(mail_ui.send_report_ui(w, r["id"], ["a@b.co"]))                                      # not approved yet: refused, nothing sent
+        service.approve(self.db, r["id"]); self.assertEqual(mail_ui.toggle_portal(w, True), True); self.assertTrue(mail_ui.portal_link(w, p.id).startswith("http://127.0.0.1:"))
+        out = mail_ui.send_report_ui(w, r["id"], ["ann@acme.test"]); self.assertEqual((out["sent"], len(FakeSmtp.sent)), (1, 1)); self.assertIn("/px/", FakeSmtp.sent[0][0].get_body(("html",)).get_content())
+        self.assertEqual(mail_ui.toggle_portal(w, False), False); self.assertIsNone(mail_ui.portal_link(w, p.id)); mail_ui.smtp_factory = None
+        mail_ui.save_schedule_values(w, p.id, {"enabled": True, "cadence": "daily", "weekday": 4, "time": "00:01", "kind": "weekly", "recipients": "", "auto_send": False}); self.assertEqual(w.runtime.report_schedule_tick() >= 0, True)
+        with self.assertRaises(Exception): mail_ui.save_schedule_values(w, p.id, {"enabled": True, "cadence": "hourly", "weekday": 4, "time": "00:01", "kind": "weekly", "recipients": "", "auto_send": False})
+        self.assertNoLoggedErrors()
+
+    def test_icons_tray_close_to_tray_vault_and_profile(self):
+        import tempfile
+        from pathlib import Path
+        from PIL import Image
+        from worktracker.services import nudges, vault as vl
+        from worktracker.ui import fl_core, profile_ui, tray_menu, vault_ui
+        for name in fl_core.ICONS:                                                                                    # every icon parses (regression: "O12 12 9" / "R4 4 16 16 3" drew nothing)
+            cmds = fl_core.icon_commands(name); self.assertTrue(cmds, name)
+        for name in ("clock", "calendar", "gear", "search", "camera", "users", "info", "tasks", "pie", "video", "board"):
+            self.assertTrue(any(c in ("O", "R") for c, _n in fl_core.icon_commands(name)), name)
+        with self.assertRaises(ValueError): fl_core.ICONS["_bad"] = "X1 2"; fl_core.icon_commands("_bad")
+        w = self.win; its = tray_menu.items(w); labels = [i.get("label", "") for i in its]
+        self.assertTrue(all(i.get("label") for i in its if not i.get("sep")))                                  # every real item has a label (separators have none)
+        self.assertGreaterEqual(len([i for i in its if i.get("do") or i.get("sub")]), 18); self.assertTrue(any(i.get("default") for i in its)); self.assertTrue(any(i.get("info") for i in its))
+        sub = next(i for i in its if i.get("sub") and len(i["sub"]) == 8); self.assertEqual(len(sub["sub"]), 8)
+        mute = next(i for i in its if i.get("sub") and any("Unmute" in s["label"] or "دوباره" in s["label"] for s in i["sub"])); mute["sub"][0]["do"](); self.assertTrue(nudges.is_muted(self.db)); nudges.mute(self.db, 0)
+        auto = next(i for i in its if i.get("checked") is not None and ("Auto-tracking" in i["label"] or "ردیابی" in i["label"])); before = auto["checked"]; auto["do"](); self.assertEqual(tray_menu._auto_cfg(w)["enabled"], not before)
+        class FakeTray:
+            def isVisible(self): return True
+        class Ev:
+            ignored = False
+            def ignore(self): Ev.ignored = True
+            def accept(self): pass
+        w.tray.tray = FakeTray(); w.tray.showMessage = lambda *a, **k: None; w._quitting = False; w.closeEvent(Ev()); self.assertTrue(Ev.ignored); self.assertTrue(self.db.get_setting("tray_hint_shown"))     # the close button hides to the tray
+        with self.assertRaises(vl.VaultError): vault_ui.create_vault_ui(w, "Correct-Horse-Battery-staple-7!", "different")
+        with self.assertRaises(vl.VaultError): vault_ui.create_vault_ui(w, "weak", "weak")
+        vault_ui.create_vault_ui(w, "Correct-Horse-Battery-staple-7!", "Correct-Horse-Battery-staple-7!"); eid = vault_ui.save_entry_values(w, {"site": "GitHub", "username": "amir", "password": vl.generate_password(24), "url": "https://github.com", "tags": "dev، work"})
+        self.assertEqual((w.vault.get(eid)["site"], w.vault.get(eid)["tags"]), ("GitHub", ["dev", "work"])); vault_ui.save_entry_values(w, {"site": "GitHub", "password": "New-Strong!Passw0rd-1"}, eid); self.assertEqual(w.vault.get(eid)["password"], "New-Strong!Passw0rd-1")
+        w.vault.lock(); self.assertFalse(vault_ui.unlock_ui(w, "wrong wrong wrong"))
+        tmp = Path(tempfile.mkdtemp()); src = tmp / "me.png"; Image.new("RGB", (400, 300), (30, 90, 200)).save(src)
+        out = profile_ui.save_profile_values(w, {"name": "Amirhossein Barzegar", "role": "Developer", "company": "barzanics", "email": "me@barzanics.test", "phone": "", "website": "", "tax_id": "", "bio": ""}, str(src))
+        self.assertEqual((out["name"], self.db.get_setting("author_name")), ("Amirhossein Barzegar", "Amirhossein Barzegar")); self.assertTrue(Path(out["avatar"]).exists())
+        self.assertNoLoggedErrors()
+
+    def test_attachments_bar_paste_drop_task_dialog_quick_panel_viewer_and_editor(self):
+        import io
+        import tempfile
+        from pathlib import Path
+        from PIL import Image
+        from worktracker.core.models import TimeEntry as TE
+        from worktracker.services import attachments as at, lists as LS
+        from worktracker.ui import attach_ui as au
+        from worktracker.ui.dialogs import TaskDialog
+        w = self.win; tmp = Path(tempfile.mkdtemp()); png = io.BytesIO(); Image.new("RGB", (120, 80), (255, 255, 255)).save(png, "PNG"); png = png.getvalue()
+        (tmp / "photo.png").write_bytes(png); (tmp / "spec.pdf").write_bytes(b"%PDF-1.4 x"); (tmp / "notes.txt").write_bytes(b"hello")
+        class U:
+            def __init__(s, p): s.p = p
+            def isLocalFile(s): return True
+            def toLocalFile(s): return str(s.p)
+        class M:
+            def __init__(s, urls=(), image=None): s.u, s.i = list(urls), image
+            def hasUrls(s): return bool(s.u)
+            def urls(s): return s.u
+            def hasImage(s): return s.i is not None
+            def imageData(s): return s.i
+        (tmp / "folder").mkdir(); (tmp / "folder" / "a.txt").write_bytes(b"a"); (tmp / "folder" / "b.txt").write_bytes(b"b")
+        got = au.items_from_mime(M([U(tmp / "photo.png"), U(tmp / "spec.pdf"), U(tmp / "folder"), U(tmp / "missing.bin")])); self.assertEqual(sorted(p.name for p in got), ["a.txt", "b.txt", "photo.png", "spec.pdf"])
+        shot = au.items_from_mime(M(image=object()), encode=lambda img: png, now=__import__("datetime").datetime(2026, 5, 1, 9, 30, 5, tzinfo=__import__("datetime").timezone.utc)); self.assertEqual((len(shot), shot[0][1]), (1, "pasted-image-20260501-093005.png"))
+        self.assertEqual(au.items_from_mime(M(), encode=lambda i: png), []); self.assertEqual(au.items_from_mime(M(image=object()), encode=lambda i: b""), [])
+        bar = au.AttachBar(w, "task", None); bar.add_sources([tmp / "photo.png", (b"RIFFvoice", "note.wav"), tmp / "missing.pdf"]); self.assertEqual(len(bar.pending), 3)
+        e = TE(title="With files", start_utc=__import__("datetime").datetime(2026, 5, 1, tzinfo=__import__("datetime").timezone.utc)); self.db.save(e); res = bar.commit(e.id); self.assertEqual((len(res["added"]), [n for n, _w in res["failed"]], bar.pending), (2, ["missing.pdf"], []))
+        self.assertEqual(sorted(r["kind"] for r in at.for_owner(self.db, e.id)), ["audio", "image"]); bar.add_sources([tmp / "spec.pdf"]); self.assertEqual(at.counts(self.db, [e.id]), {e.id: 3})
+        d = TaskDialog(w); d.attach_bar.add_sources([tmp / "notes.txt", (png, "pasted.png")]); d.title.setText("Task with attachments"); d._save(False); self.assertIsNotNone(d.saved); self.assertEqual(sorted(r["name"] for r in at.for_owner(self.db, d.saved.id)), ["notes.txt", "pasted.png"])
+        b = w.bubble; b.open_panel(); p = b.panel; p.attach.add_sources([tmp / "spec.pdf", (png, "screen.png")]); p.mode.setValue("task"); p.edit.setText("Fix header bug 30m"); p.submit()
+        q = next(x for x in self.db.all(TE) if x.title == "Fix header bug"); self.assertEqual(sorted(r["name"] for r in at.for_owner(self.db, q.id)), ["screen.png", "spec.pdf"]); self.assertEqual(p.attach.pending, [])
+        lid = LS.ensure_default(self.db)["id"]; p.attach.add_sources([(b"memo", "memo.wav")]); p.mode.setValue("list"); p.edit.setText("milk; bread"); p.submit(); first = LS.tasks(self.db, lid, include_done=False)[0]; self.assertEqual([r["name"] for r in at.for_owner(self.db, first.id)], ["memo.wav"])
+        item = LS.add_task(self.db, lid, "Item"); sub = LS.add_task(self.db, lid, "Child", parent_id=item.id); au.ItemAttachDialog(w, sub.id, "checklist", sub.title).bar.add_sources([(b"x", "child.txt")]); self.assertEqual(at.counts(self.db, [sub.id]), {sub.id: 1})
+        e.checklist = [{"text": "Paint walls", "done": False}, {"text": "Buy paint", "done": True}]; self.db.save(e); ca = au.ChecklistAttachDialog(w, e); ca.bar.add_sources([(b"c", "swatch.png")]); self.assertEqual(at.counts(self.db, [at.checklist_owner(e.id, "Paint walls")]), {at.checklist_owner(e.id, "Paint walls"): 1})
+        rows = at.for_owner(self.db, e.id)
+        for r in rows: au.AttachViewer(w, rows, rows.index(r))                                                     # every kind builds a viewer without raising
+        self.buf.seek(0); self.buf.truncate(0)                                                                      # the stand-in has no Qt Multimedia: the viewer's guard logged for audio / video, which is expected here
+        orig = next(r for r in rows if r["kind"] == "image"); ed = au.ImageEditor(w, at.path_of(w.data_dir, orig).read_bytes(), e.id, orig["name"], orig["id"])
+        ed.canvas.strokes.append({"pts": [(5, 5), (100, 60)], "color": "#FF3B30", "width": 8, "alpha": 255}); ed._save(True); after = at.for_owner(self.db, e.id)
+        self.assertEqual(sum(1 for r in after if r["name"].endswith("-edited.png")), 1); self.assertNotIn(orig["id"], [r["id"] for r in after])           # replaced: the original is gone, the edited copy is there
+        self.assertNoLoggedErrors()
+
     def test_sankey_layout_and_date_parsing(self):
         from worktracker.ui import glass, pm_pages as pm
         lay = glass.SankeyWidget.layout_nodes({"a": 3.0, "b": 1.0}, 106.0, gap=6.0)

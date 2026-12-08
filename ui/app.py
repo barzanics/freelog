@@ -29,7 +29,7 @@ from . import routines_ui as ru
 from . import catchup_ui as cuu
 from . import client_reports_ui as crp
 from . import calendar_ui as calui
-from . import fl_shell
+from . import fl_shell, tray_menu, vault_ui as vui
 from ..services import catchup as catchup_svc
 from . import lists_ui as lu
 from . import pages_extra as px
@@ -47,7 +47,7 @@ log = logging.getLogger("worktracker.app")
 # (page key, icon). The order is also the order pages are built and stacked.
 NAV = (("dashboard", "dashboard"), ("today", "today"), ("tasks", "tasks"), ("catchup", "flag"), ("lists", "check"), ("board", "board"), ("calendar", "calendar"), ("planner", "planner"), ("matrix", "matrix"),
        ("projects", "projects"), ("pm", "pm"), ("habits", "habits"), ("routines", "bell"), ("goals", "goals"), ("team", "team"), ("billing", "billing"), ("reports", "reports"), ("client_reports", "reports"),
-       ("analytics", "analytics"), ("screenshots", "screenshots"), ("entries", "list"), ("tools", "tools"), ("settings", "settings"), ("about", "bubble"))
+       ("analytics", "analytics"), ("screenshots", "screenshots"), ("entries", "list"), ("tools", "tools"), ("settings", "settings"), ("vault", "settings"), ("about", "bubble"))
 PAGE_KEYS = tuple(k for k, _ in NAV)
 COLLAPSE_BELOW = 1060
 ONE_COLUMN_BELOW = 900
@@ -75,6 +75,8 @@ class App(MainWindow):
         self.focus_mode = False
         self._lang_loaded = lang
         self._gtasks_service = None
+        self.portal = None
+        self._quitting = False
         self.tracker = Tracker(db, TrackerSettings(round_to_min=int(db.get_setting("round", 0)), min_duration_sec=int(db.get_setting("tracker_min_sec", 60)),
                                                    idle_threshold_sec=int(db.get_setting("tracker_idle_sec", 300))))
         from ..services.analytics import Analytics
@@ -117,10 +119,11 @@ class App(MainWindow):
         fl_shell.replace_dashboard(self)
         pn.build_today(self); pn.build_tasks(self); cuu.build_catchup(self); lu.build_lists(self); pn.build_board(self); calui.build_calendar(self); px.build_planner(self); pm.build_matrix(self)
         pn.build_projects(self); pm.build_pm(self); pn.build_habits_page(self); ru.build_routines(self); pn.build_goals(self); px.build_team(self); self._build_billing()
-        po.build_reports(self); crp.build_client_reports(self); px.build_analytics(self); po.build_screenshots(self); self._build_entries(); pm.build_tools(self); po.build_settings_page(self); fl_shell.build_about(self)
+        po.build_reports(self); crp.build_client_reports(self); px.build_analytics(self); po.build_screenshots(self); self._build_entries(); pm.build_tools(self); po.build_settings_page(self); vui.build_vault(self); fl_shell.build_about(self)
         assert self.pages.count() == len(NAV), "page order must match NAV"
         self._wrap_pages_in_scroll_areas()
         self.sidebar.set_active("dashboard")
+        tray_menu.install(self)                                                  # the rich right-click menu of the tray icon
         if self.pomo.running:
             self.pomo_timer.start()
 
@@ -373,7 +376,7 @@ class App(MainWindow):
 
     def refresh_visible(self) -> None:
         key = self.current_key()
-        fn = {"dashboard": self._refresh_fl_dashboard, "about": lambda: None, "today": lambda: pn.refresh_today(self), "tasks": lambda: pn.refresh_tasks(self), "catchup": lambda: cuu.refresh_catchup(self), "lists": lambda: lu.refresh_lists(self), "board": lambda: pn.refresh_board(self), "calendar": lambda: calui.refresh_calendar(self),
+        fn = {"dashboard": self._refresh_fl_dashboard, "about": lambda: None, "vault": lambda: vui.refresh_vault(self), "today": lambda: pn.refresh_today(self), "tasks": lambda: pn.refresh_tasks(self), "catchup": lambda: cuu.refresh_catchup(self), "lists": lambda: lu.refresh_lists(self), "board": lambda: pn.refresh_board(self), "calendar": lambda: calui.refresh_calendar(self),
               "planner": lambda: px.refresh_planner(self), "matrix": lambda: pm.refresh_matrix(self), "projects": lambda: pn.refresh_projects(self), "pm": lambda: pm.refresh_pm(self),
               "habits": lambda: pn.refresh_habits_page(self), "routines": lambda: ru.refresh_routines(self), "goals": lambda: pn.refresh_goals(self), "team": lambda: px.refresh_team(self), "billing": self.refresh_billing,
               "reports": lambda: po.refresh_reports(self), "client_reports": lambda: crp.refresh_client_reports(self), "analytics": lambda: px.refresh_analytics(self), "screenshots": lambda: po.refresh_screenshots(self),
@@ -452,6 +455,17 @@ class App(MainWindow):
         self.pages.setCurrentIndex(0 if i else 1)
 
     def closeEvent(self, e) -> None:  # noqa: N802
+        tray = getattr(getattr(self, "tray", None), "tray", None)
+        if not self._quitting and self.db.get_setting("close_to_tray", True) and tray is not None and tray.isVisible():
+            e.ignore(); self.hide()                                          # keep running in the background: tracking, reminders, check-ins and the tray menu stay alive
+            if not self.db.get_setting("tray_hint_shown", False):
+                self.db.set_setting("tray_hint_shown", True)
+                from ..core.persian import tr as _tr
+                self.tray.showMessage(branding.APP_NAME, _tr("FreeLog در پس‌زمینه ادامه می‌دهد؛ از آیکن سینی سیستم برش گردان یا ببند.", "FreeLog keeps running in the tray - use its icon to reopen or quit."))
+            return
+        from PyQt5.QtCore import QTimer as _QT
+        from PyQt5.QtWidgets import QApplication as _QA
+        _QT.singleShot(0, lambda: _QA.quit())                                # a real close: end the application (it was told not to quit when the window hides)
         try:
             self.runtime.stop()
         except Exception:  # noqa: BLE001

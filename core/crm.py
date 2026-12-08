@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from .database import Database
 from .models import new_id
 
-JSON_COLUMNS = {"settings", "report_settings", "baseline", "payload", "recipients", "action_items", "attendees", "deliverables", "reminders", "exdates", "recurrence"}
+JSON_COLUMNS = {"settings", "report_settings", "baseline", "payload", "recipients", "action_items", "attendees", "deliverables", "reminders", "exdates", "recurrence", "history", "sources", "meta"}
 
 
 class Store:

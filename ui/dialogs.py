@@ -17,7 +17,7 @@ from PyQt5.QtWidgets import (QApplication, QComboBox, QDialog, QDoubleSpinBox, Q
 
 from ..core import taxonomy
 from ..core.models import Client, Goal, Habit, Member, Project, ProjectStatus, Status, TimeEntry
-from ..core.persian import now_utc, to_fa_digits, to_tehran
+from ..core.persian import tr, now_utc, to_fa_digits, to_tehran
 from ..services import smart2, taskform as tf
 from . import icons
 from .forms import (ChecklistEditor, ChipInput, ColorSwatches, DateTimeField, DurationEdit, FlowLayout, IconPicker, JalaliDateEdit, PriorityPicker, Section, Segmented,
@@ -288,7 +288,12 @@ class TaskDialog(PopDialog):
         pr = QWidget(); prl = QHBoxLayout(pr); prl.setContentsMargins(0, 0, 0, 0); prl.addWidget(self.progress, 1); prl.addWidget(self.progress_lbl)
         d3 = Section(S["progress_deps"]); d3.add(S["progress"], pr); d3.add(S["depends_on"], self.deps_filter); d3.add("", self.deps)
         d4 = Section(S["notes_files"]); d4.add(S["notes"], self.notes); fr = QWidget(); frl = QHBoxLayout(fr); frl.setContentsMargins(0, 0, 0, 0); frl.addWidget(self.attach, 1); col = QVBoxLayout(); col.addWidget(ab); col.addWidget(rb); frl.addLayout(col); d4.add(S["attachments"], fr)
-        page3 = self.scroll_page(d1, d2, d3, d4)
+        from .attach_ui import AttachBar, ChecklistAttachDialog
+        self.attach_bar = AttachBar(self.win, "task", entry.id if entry else None)
+        d5 = Section(tr("پیوست‌ها (تصویر، صدا، ویدیو، هر فایل)", "Attachments (images, voice, video, any file)")); d5.add("", self.attach_bar)
+        if entry is not None:
+            clb = GlassButton("📎 " + tr("پیوست آیتم‌های چک‌لیست و زیرتسک‌ها…", "Check-list item & sub-task attachments…"), self.theme); clb.clicked.connect(lambda: ChecklistAttachDialog(self.win, entry).exec_()); d5.add("", clb)
+        page3 = self.scroll_page(d1, d2, d3, d5, d4)
 
         # ---- tab 4: repeat + reminders
         self.rec_type = _combo([(S["rec_none"], ""), (S["rec_daily"], "daily"), (S["rec_weekly"], "weekly"), (S["rec_monthly"], "monthly"), (S["rec_custom"], "custom")])
@@ -467,6 +472,10 @@ class TaskDialog(PopDialog):
             self.tabs.setValue(self._FIELD_TAB.get(field, 0)); self.show_error(msg); return
         try:
             self.saved = tf.apply(self.db, v, entry=self.entry)
+            try:
+                self.attach_bar.commit(self.saved.id)                      # files dropped / pasted before the task existed
+            except Exception:  # noqa: BLE001 - the task is saved; an attachment problem must not undo that
+                log.exception("attachment commit failed")
         except Exception as exc:  # noqa: BLE001 - show it in the dialog instead of crashing
             log.exception("task save failed"); self.show_error(str(exc)); return
         if self.theme.fx is not None:
@@ -484,6 +493,8 @@ class TaskDialog(PopDialog):
 
     def _delete(self) -> None:
         if self.entry and confirm(self, S["confirm_delete"]):
+            from ..services import attachments as _at
+            _at.purge_task_tree(self.db, self.win.data_dir, self.entry.id)
             self.db.delete(TimeEntry, self.entry.id); self.saved = None; self.deleted = True; self.accept()
 
 

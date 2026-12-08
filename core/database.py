@@ -187,6 +187,39 @@ MIGRATIONS: List[str] = [
         exdates TEXT DEFAULT '[]', auto_open INTEGER DEFAULT 0, color TEXT DEFAULT '', status TEXT DEFAULT 'confirmed', created_at TEXT, updated_at TEXT);
     CREATE INDEX idx_events_start ON events(start_utc);
     """,
+    # v9: client success engine - communication log, change requests, deliverable lifecycle, promise owners, local measurement
+    """
+    CREATE TABLE communications (id TEXT PRIMARY KEY, project_id TEXT, client_id TEXT, kind TEXT NOT NULL, tone TEXT DEFAULT 'professional', lang TEXT DEFAULT 'en', subject TEXT DEFAULT '',
+        draft TEXT DEFAULT '', approved TEXT DEFAULT '', status TEXT DEFAULT 'drafted', channel TEXT DEFAULT '', external_ref TEXT DEFAULT '', related_promise_id TEXT, related_decision TEXT DEFAULT '',
+        followup_due TEXT, sources TEXT DEFAULT '[]', created_at TEXT, updated_at TEXT);
+    CREATE INDEX idx_comm_project ON communications(project_id, created_at);
+    CREATE TABLE change_requests (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, description TEXT NOT NULL, requested_by TEXT DEFAULT 'client', requested_at TEXT,
+        deliverable_id TEXT, reason TEXT DEFAULT '', est_hours REAL DEFAULT 0, budget_impact REAL DEFAULT 0, deadline_impact_days INTEGER DEFAULT 0, classification TEXT DEFAULT 'needs_clarification',
+        status TEXT DEFAULT 'open', history TEXT DEFAULT '[]', task_id TEXT);
+    CREATE TABLE deliverable_events (id TEXT PRIMARY KEY, deliverable_id TEXT REFERENCES deliverables(id) ON DELETE CASCADE, at TEXT, from_status TEXT, to_status TEXT, note TEXT DEFAULT '');
+    ALTER TABLE deliverables ADD COLUMN description TEXT DEFAULT '';
+    ALTER TABLE deliverables ADD COLUMN version INTEGER DEFAULT 1;
+    ALTER TABLE deliverables ADD COLUMN revision_count INTEGER DEFAULT 0;
+    ALTER TABLE deliverables ADD COLUMN review_due TEXT;
+    ALTER TABLE deliverables ADD COLUMN evidence TEXT DEFAULT '';
+    ALTER TABLE promises ADD COLUMN owner TEXT DEFAULT 'freelancer';
+    ALTER TABLE promises ADD COLUMN evidence TEXT DEFAULT '';
+    ALTER TABLE promises ADD COLUMN communication_id TEXT;
+    CREATE TABLE metrics (id TEXT PRIMARY KEY, at TEXT, name TEXT NOT NULL, value REAL DEFAULT 0, meta TEXT DEFAULT '{}');
+    CREATE INDEX idx_metrics_name ON metrics(name, at);
+    """,
+    # v10: password vault (everything sensitive is AES-256-GCM encrypted; only ids and timestamps are readable)
+    """
+    CREATE TABLE vault_meta (id INTEGER PRIMARY KEY CHECK (id=1), salt TEXT NOT NULL, kdf TEXT NOT NULL, verifier TEXT NOT NULL, created_at TEXT, failed INTEGER DEFAULT 0, locked_until TEXT);
+    CREATE TABLE vault_entries (id TEXT PRIMARY KEY, blob TEXT NOT NULL, created_at TEXT, updated_at TEXT);
+    """,
+    # v11: attachments (images, voice notes, any file) on tasks, sub-tasks and check-list items; files live content-addressed on disk, this table only describes them
+    """
+    CREATE TABLE attachments (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, owner_type TEXT DEFAULT 'task', name TEXT NOT NULL, stored TEXT NOT NULL, mime TEXT DEFAULT '', kind TEXT DEFAULT 'other',
+        size INTEGER DEFAULT 0, sha256 TEXT NOT NULL, note TEXT DEFAULT '', risky INTEGER DEFAULT 0, added_at TEXT);
+    CREATE INDEX idx_attachments_owner ON attachments(owner_id, added_at);
+    CREATE INDEX idx_attachments_sha ON attachments(sha256);
+    """,
 ]
 
 _TABLES: Dict[type, str] = {Project: "projects", Client: "clients", TimeEntry: "entries", Invoice: "invoices",

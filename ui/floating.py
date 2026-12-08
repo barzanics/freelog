@@ -75,6 +75,9 @@ class QuickPanel(QFrame):
         self.list_id = LS.ensure_default(self.db)["id"]                                  # check-list mode: tick tasks and add several at once, right from the bubble
         self.list_row = QWidget(); self.list_flow = FlowLayout(self.list_row, 6); root.addWidget(self.list_row)
         self.check_host = QWidget(); self.check_lay = QVBoxLayout(self.check_host); self.check_lay.setContentsMargins(0, 0, 0, 0); self.check_lay.setSpacing(2); root.addWidget(self.check_host)
+        from .attach_ui import AttachBar
+        self.attach = AttachBar(win, "task", None, compact=True); root.addWidget(self.attach)          # files pasted / dropped here are attached to the task you create
+        self.setAcceptDrops(True); self.edit.installEventFilter(self)
         self.feedback = QLabel(""); self.feedback.setWordWrap(True); root.addWidget(self.feedback)
         row = QHBoxLayout(); row.addStretch()
         self.go = GlassButton(S["qa_add"], self.theme, primary=True, icon="check"); self.go.clicked.connect(self.submit); row.addWidget(self.go); root.addLayout(row)
@@ -90,11 +93,30 @@ class QuickPanel(QFrame):
                 out.append(p)
         return out
 
+    def eventFilter(self, obj, ev) -> bool:  # noqa: N802
+        from PyQt5.QtCore import QEvent
+        if obj is self.edit and ev.type() == QEvent.KeyPress and ev.key() == Qt.Key_V and (ev.modifiers() & Qt.ControlModifier):
+            from .attach_ui import items_from_mime
+            if items_from_mime(QApplication.clipboard().mimeData()):        # an image or files on the clipboard: attach them (plain text pastes normally)
+                return self.attach.paste()
+        return False
+
+    def dragEnterEvent(self, e) -> None:  # noqa: N802
+        if e.mimeData().hasUrls() or e.mimeData().hasImage():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e) -> None:  # noqa: N802
+        if self.attach.drop_mime(e.mimeData()):
+            e.acceptProposedAction()
+
     def _mode_changed(self, mode) -> None:
         self.db.set_setting("float_mode", mode)
         self.go.setText({"task": S["qa_add"], "log": S["qa_log_it"], "timer": S["qa_start"], "list": S["qa_add"], "event": S["qa_add"]}.get(mode, S["qa_add"]))
         self.edit.setPlaceholderText({"task": S["qa_hint"], "log": S["qa_hint_log"], "timer": S["qa_hint_timer"], "list": S["qa_hint_list"], "event": tr("جلسه با مشتری فردا 15:00 یک ساعت https://… یادآوری 1d,2h", "Call with Acme tomorrow 3pm 1h https://… remind 1d,2h")}.get(mode, S["qa_hint"]))
         is_list = mode == "list"
+        _a = self.__dict__.get("attach")                                   # created later in __init__; the first mode change happens before it exists
+        if _a is not None:
+            _a.setVisible(mode in ("task", "list"))
         self.dur_host.setVisible(mode not in ("list", "event")); self.proj_host.setVisible(mode not in ("list", "event")); self.list_row.setVisible(is_list); self.check_host.setVisible(is_list)
         if is_list:
             self._rebuild_lists()
@@ -186,6 +208,8 @@ class QuickPanel(QFrame):
             made = LS.bulk_add(self.db, self.list_id, "\n".join(x.strip() for x in text.replace("؛", ";").split(";")))
         except LS.ListError as exc:
             self.feedback.setStyleSheet("color:#FF8A9B;font-weight:bold;"); self.feedback.setText("⚠ " + str(exc)); self._shake(); return
+        if made and self.attach.count():
+            self.attach.commit(made[0].id, keep=False)
         self.feedback.setStyleSheet("color:#8FD8A8;font-weight:bold;")
         from ..core.persian import to_fa_digits
         self.feedback.setText("✓ " + to_fa_digits(f"{len(made)} {S['qa_done_list']}"))
@@ -218,6 +242,7 @@ class QuickPanel(QFrame):
             r = quickadd.create(self.db, text, self.mode.value(), self.project_id, self.minutes)
         except ValueError as exc:
             self.feedback.setStyleSheet("color:#FF8A9B;font-weight:bold;"); self.feedback.setText("⚠ " + str(exc)); self._shake(); return
+        self.attach.commit(r.entry.id, keep=False) if (r.kind == "task" and self.attach.count()) else None
         self.feedback.setStyleSheet("color:#8FD8A8;font-weight:bold;")
         verb = {"task": S["qa_done_task"], "log": S["qa_done_log"], "timer": S["qa_done_timer"]}[r.kind]
         from ..core.persian import to_fa_digits

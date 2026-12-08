@@ -55,6 +55,7 @@ def main() -> int:
     if hasattr(Qt, "AA_UseHighDpiPixmaps"):
         QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
     app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)                 # closing the window hides FreeLog to the tray; the tray menu (or a real close) quits
     branding.apply(app, [home / "assets"])               # application name, organisation and the FreeLog icon (title bar, taskbar, Alt-Tab, tray)
     db = Database(home / "worktracker.db")
     app.setLayoutDirection(Qt.RightToLeft if db.get_setting("lang", "fa") == "fa" else Qt.LeftToRight)
@@ -67,7 +68,10 @@ def main() -> int:
     icons.set_override_dirs([here / "assets" / "icons", here.parent / "assets" / "icons", home / "assets" / "icons"])
 
     win = App(db, home, info)
-    win.show()
+    if "--background" in sys.argv and getattr(win.tray, "tray", None) is not None:
+        pass                                              # started with the computer: live in the tray, window stays hidden
+    else:
+        win.show()
     try:
         from PyQt5.QtCore import QTimer
         from worktracker.tools.shortcuts import ensure_shortcuts

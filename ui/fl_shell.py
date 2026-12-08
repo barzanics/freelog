@@ -26,7 +26,7 @@ PRIMARY = [("dashboard", "home", "داشبورد", "Dashboard", "dashboard"), ("
            ("calendar", "calendar", "تقویم", "Calendar", "calendar"), ("time_reports", "pie", "گزارش‌های زمان", "Time Reports", "reports"), ("clients", "users", "کلاینت‌ها", "Clients", "billing"),
            ("insights", "chart", "بینش‌ها", "Insights", "analytics"), ("settings", "gear", "تنظیمات", "Settings", "settings"), ("about", "info", "درباره", "About", "about")]
 GROUPS = {"dashboard": ["dashboard"], "tasks": ["tasks", "today", "lists", "board", "catchup", "matrix", "planner"], "projects": ["projects", "pm"], "calendar": ["calendar"],
-          "time_reports": ["reports", "entries", "screenshots", "client_reports"], "clients": ["billing", "team"], "insights": ["analytics", "habits", "goals", "routines"], "settings": ["settings", "tools"], "about": ["about"]}
+          "time_reports": ["reports", "entries", "screenshots", "client_reports"], "clients": ["billing", "team"], "insights": ["analytics", "habits", "goals", "routines"], "settings": ["settings", "vault", "tools"], "about": ["about"]}
 
 
 def group_of(page_key: str) -> str:
@@ -119,6 +119,7 @@ class Header(Card):
     def __init__(self, win) -> None:
         super().__init__(win)
         self.setFixedHeight(100); self.page, self.bell = "dashboard", 0
+        self._avatar = None
 
     def panel(self, p) -> None:
         pass
@@ -126,9 +127,19 @@ class Header(Card):
     def set_page(self, key: str) -> None:
         self.page = key; self.update()
 
+    def reload_avatar(self) -> None:
+        self._avatar = None; self.update()
+
+    def _avatar_pixmap(self):
+        if self._avatar is None:
+            from ..services import profile
+            path = profile.get(self.win.db, self.win.data_dir)["avatar"]
+            self._avatar = QPixmap(path) if path else QPixmap()
+        return self._avatar
+
     def on_click(self, key: str) -> None:
         w = self.win
-        {"avatar": lambda: w.goto("settings"), "search": w.open_palette, "bell": lambda: w.goto("catchup"), "settings": lambda: w.goto("settings"), "min": w.showMinimized,
+        {"avatar": lambda: __import__("worktracker.ui.profile_ui", fromlist=["x"]).ProfileDialog(w).exec_(), "search": w.open_palette, "bell": lambda: w.goto("catchup"), "settings": lambda: w.goto("settings"), "min": w.showMinimized,
          "max": lambda: w.showNormal() if w.isMaximized() else w.showMaximized(), "close": w.close, "moon": self.toggle_theme}[key]()
 
     def toggle_theme(self) -> None:
@@ -154,7 +165,12 @@ class Header(Card):
         db = self.win.db
         r = self.R(14, 12, 78, 78); g = QLinearGradient(r.topLeft(), r.bottomRight()); g.setColorAt(0, qc("#3F9BFF")); g.setColorAt(1, qc("#0A3FD0"))
         glow = QPainterPath(); glow.addEllipse(r.adjusted(-5, -5, 5, 5)); p.fillPath(glow, qc("#1E8CFF", 70)); p.setPen(QPen(qc("#9CCBFF", 200), 2)); p.setBrush(QBrush(g)); p.drawEllipse(r)
-        avatar(p, r.center(), 30 * self.k, user_name(db), "#1E6BFF"); self.hit(14, 12, 78, 78, "avatar")
+        pm = self._avatar_pixmap()
+        if pm is not None and not pm.isNull():                                  # the user's own photo, clipped to the glowing circle
+            clip = QPainterPath(); clip.addEllipse(r.adjusted(2, 2, -2, -2)); p.save(); p.setClipPath(clip); p.drawPixmap(r.adjusted(2, 2, -2, -2).toRect(), pm); p.restore()
+        else:
+            avatar(p, r.center(), 30 * self.k, user_name(db), "#1E6BFF")
+        self.hit(14, 12, 78, 78, "avatar")
         if self.page == "dashboard":
             self.T(p, 112, 12, 640, 48, greeting(db) + " ☀", TXT, 29, W_BOLD); self.T(p, 112, 58, 640, 28, tr("امروز را عالی بسازید", "Make today count. You've got this!"), MUT, 16.5, W_MED)
         else:

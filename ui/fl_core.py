@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from PyQt5.QtCore import QPointF, QRectF, Qt
@@ -52,27 +53,44 @@ ICONS = {
 _PATHS: Dict[str, QPainterPath] = {}
 
 
+_TOK = re.compile(r"[A-Za-z]|-?\d+(?:\.\d+)?")
+
+
+ARGS = {"O": 3, "R": 5, "M": 2, "L": 2, "C": 6, "Z": 0}
+
+
+def icon_commands(name: str):
+    """The icon as (command, [numbers]) pairs; raises ValueError for an unknown command or a wrong number of arguments (a pure function: this is what the tests check)."""
+    out = []
+    for seg in ICONS.get(name, "").split(";"):
+        t = _TOK.findall(seg)
+        i = 0
+        while i < len(t):
+            c = t[i]
+            if c not in ARGS:
+                raise ValueError(f"{name}: unknown command {c!r}")
+            nums = t[i + 1:i + 1 + ARGS[c]]
+            if len(nums) != ARGS[c] or any(not re.match(r"-?\d", x) for x in nums):
+                raise ValueError(f"{name}: {c} needs {ARGS[c]} numbers")
+            out.append((c, [float(x) for x in nums])); i += 1 + ARGS[c]
+    return out
+
+
 def icon_path(name: str) -> QPainterPath:
+    """Build the path of an icon from its command stream. Letters may be glued to numbers (``O12 12 9``)."""
     if name in _PATHS:
         return _PATHS[name]
     path = QPainterPath()
-    for seg in ICONS.get(name, "").split(";"):
-        t = seg.split()
-        if not t:
-            continue
-        if t[0] == "O":
-            cx, cy, r = (float(x) for x in t[1:4]); path.addEllipse(QPointF(cx, cy), r, r)
-        elif t[0] == "R":
-            x, y, w, h, r = (float(v) for v in t[1:6]); path.addRoundedRect(QRectF(x, y, w, h), r, r)
-        else:
-            i = 0
-            while i < len(t):
-                c = t[i]
-                if c == "M": path.moveTo(float(t[i + 1]), float(t[i + 2])); i += 3
-                elif c == "L": path.lineTo(float(t[i + 1]), float(t[i + 2])); i += 3
-                elif c == "C": path.cubicTo(*(float(t[i + k]) for k in range(1, 7))); i += 7
-                elif c == "Z": path.closeSubpath(); i += 1
-                else: i += 1
+    try:
+        for c, n in icon_commands(name):
+            if c == "O": path.addEllipse(QPointF(n[0], n[1]), n[2], n[2])
+            elif c == "R": path.addRoundedRect(QRectF(n[0], n[1], n[2], n[3]), n[4], n[4])
+            elif c == "M": path.moveTo(n[0], n[1])
+            elif c == "L": path.lineTo(n[0], n[1])
+            elif c == "C": path.cubicTo(n[0], n[1], n[2], n[3], n[4], n[5])
+            elif c == "Z": path.closeSubpath()
+    except ValueError:
+        log.warning("bad icon definition: %s", name, exc_info=True)
     _PATHS[name] = path
     return path
 

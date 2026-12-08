@@ -414,7 +414,12 @@ class MainWindow(QMainWindow):
         p = self.pomo
         new = p.tick()
         if new and self.tray:
-            self.tray.showMessage(S["app"], S["pomo"] + ": " + new)
+            from ..services import nudges
+            cfg = getattr(p, "cfg", None)
+            mins = {"short_break": getattr(cfg, "short_min", 5), "long_break": getattr(cfg, "long_min", 15), "work": getattr(cfg, "work_min", 25)}.get(p.phase, 5)
+            msg = nudges.pomodoro(self.db, p.phase, int(mins))
+            if msg is not None:
+                self.tray.showMessage(*msg)                                   # e.g. "☕ وقت استراحته! برو یه استراحتی به خودت بده و بیا پسر"
         if p.phase == "idle":
             self.pomo_timer.stop()
         r = p.remaining() if p.phase != "idle" else p.cfg.work_min * 60
@@ -478,13 +483,20 @@ class MainWindow(QMainWindow):
                 self._finish(self.tracker.stop(idle_seconds=idle, entry_id=r.id))
             self._timers_off()
             if self.tray:
-                self.tray.showMessage(S["app"], S["idle_stopped"])
+                _m = __import__("worktracker.services.nudges", fromlist=["x"]).pick(self.db, "idle_stopped")
+                if _m:
+                    self.tray.showMessage(*_m)
             self.refresh_all()
 
     def _reminder_tick(self) -> None:
         for kind in Reminders(self.db).due(working=bool(self.tracker.running()), focus_mode=self.focus_mode):
             if self.tray:
-                self.tray.showMessage(S["app"], MESSAGES[kind])
+                _n = __import__("worktracker.services.nudges", fromlist=["x"])
+                _m = _n.pick(self.db, kind)
+                if _m is None and not _n.is_muted(self.db) and self.db.get_setting("notify_tone", "friendly") != "off":
+                    _m = (S["app"], MESSAGES[kind])
+                if _m:
+                    self.tray.showMessage(*_m)
 
     def toggle_focus(self) -> None:
         """Focus mode: hide the sidebar, jump to the dashboard and silence reminders."""
