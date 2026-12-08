@@ -710,5 +710,6 @@ EN = {
     "cl_vis_billable": 'Billable work',
     "cl_vis_flagged": 'Only items I flag',
     "cl_silence": 'Silence alert after (days)',
+    "about": 'About',
     "palette": "Command…", "need_title": "Enter a title",
 }

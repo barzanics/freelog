@@ -104,7 +104,8 @@ def build_today(win) -> None:
     lay.addLayout(cols, 1)
     from .hourstrip import HourStrip
     sc = win.card(); sl = QVBoxLayout(sc); sl.setContentsMargins(14, 10, 14, 10); sl.addWidget(win.label(S["hour_strip"], 11, True))
-    win.hour_strip = HourStrip(win.theme, lambda h: win.runtime.show_prompt(hour=h)); sl.addWidget(win.hour_strip); sl.addWidget(win.label(S["hour_strip_hint"], 9, muted=True)); lay.addWidget(sc)
+    win.hour_strip = HourStrip(win.theme, lambda h: win.runtime.show_prompt(hour=h)); sl.addWidget(win.hour_strip); sl.addWidget(win.label(S["hour_strip_hint"], 9, muted=True))
+    cib = GlassButton(__import__("worktracker.core.persian", fromlist=["tr"]).tr("چک‌این الان", "Check in now"), win.theme, icon="clock"); cib.clicked.connect(lambda: win.runtime.show_checkin(force=True)); sl.addWidget(cib); lay.addWidget(sc)
     hb = win.card(); hl = QVBoxLayout(hb); hl.setContentsMargins(14, 10, 14, 12); hl.addWidget(win.label(S["habits_today"], 11, True))
     win.td_habits = QWidget(); win.td_habits_flow = FlowLayout(win.td_habits); hl.addWidget(win.td_habits); lay.addWidget(hb)
     win.pages.addWidget(page)

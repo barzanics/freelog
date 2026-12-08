@@ -22,7 +22,7 @@ from ..services.ledger import ACTIVE, IDLE, PASSIVE, Ledger, hour_floor
 from ..services.idle import system_idle_seconds
 from ..services.pomodoro import PomodoroConfig
 from ..services.prompter import PromptConfig, Prompter
-from ..services import catchup as catchup_svc, context as ctx_svc
+from ..services import calendar_events as ce_svc, catchup as catchup_svc, checkin as checkin_svc, context as ctx_svc
 from ..services.screenshots import ScreenshotStore, effective_interval, should_capture, within_schedule
 from .strings import S
 
@@ -147,6 +147,11 @@ class Runtime:
             elif ev == "stopped":
                 self.win.toast(S["auto_stopped"]); self.win.refresh_all()
         self._flush_n = getattr(self, "_flush_n", 0) + 1
+        if self._flush_n % 4 == 0:                                  # about every 20 seconds
+            try:
+                self.event_tick()
+            except Exception:  # noqa: BLE001 - reminders must never break tracking
+                log.exception("event reminders failed")
         if self._flush_n % 12 == 0:                                 # about once a minute
             self.ledger.flush()
 
@@ -156,8 +161,35 @@ class Runtime:
         return (now_utc() - self.last_engaged) < dt.timedelta(minutes=minutes)
 
     # ---- the work-report nag --------------------------------------------------------------
+    def show_checkin(self, hour=None, force: bool = False) -> None:
+        """The forced hourly check-in (what you did last hour + what you will do next). ``force`` opens it even when this hour was already answered."""
+        if self._busy:
+            return
+        hour = hour or hour_floor(now_utc())
+        if force:
+            ans = self.db.get_setting(checkin_svc.ANSWERED, {})
+            ans.pop(hour.isoformat(), None); self.db.set_setting(checkin_svc.ANSWERED, ans)
+        self._busy = True
+        try:
+            from .checkin_ui import CheckinDialog
+            self.ledger.flush()
+            dlg = CheckinDialog(self.win, hour)
+            QApplication.alert(self.win, 0)
+            if self.win.theme.fx is not None:
+                self.win.theme.fx.play("warn")
+            dlg.show(); dlg.raise_(); dlg.activateWindow()
+            dlg.exec_()
+            self.win.refresh_all()
+        finally:
+            self._busy = False
+
     def _prompt_tick(self) -> None:
         if self._busy:
+            return
+        if checkin_svc.config(self.db)["enabled"]:                      # the forced check-in replaces the older single-question prompt
+            h = checkin_svc.due(self.db, now_utc(), self.engaged_within(10))
+            if h is not None:
+                self.show_checkin(h)
             return
         pr, cfg = self.prompter, self.prompter.cfg
         if cfg.aligned:                                             # once per finished hour, about the measured and still unlogged part of it
@@ -285,6 +317,34 @@ class Runtime:
             routines_svc.mark_notified(self.db, due)
             if self.win.current_key() == "routines":
                 self.win.refresh_visible()
+
+    def event_tick(self, now=None) -> int:
+        """Show event reminders that are due (a day before = the DAY, two hours before = the HOUR, at the start = countdown + Join / auto-open) and wake snoozed ones. Returns how many were shown."""
+        from .event_alert import EventAlertDialog, open_link
+        now = now or now_utc()
+        shown = 0
+        items = ce_svc.due_reminders(self.db, now)
+        sn = self.db.get_setting("event_snoozes", [])
+        due_sn = [x for x in sn if dt.datetime.fromisoformat(x["until"]) <= now]
+        if due_sn:
+            self.db.set_setting("event_snoozes", [x for x in sn if x not in due_sn])
+            for x in due_sn:
+                s_, e_ = dt.datetime.fromisoformat(x["start"]), dt.datetime.fromisoformat(x["end"])
+                if now < e_:
+                    items.append({"key": x["key"] + "#snooze", "occ": {"title": x["title"], "start": s_, "end": e_, "location": "", "link": x["link"]}, "minutes_before": 0, "kind": "start",
+                                  "text": x["text"], "link": x["link"], "auto_open": x["auto_open"]})
+        for it in items:
+            self.win.toast("⏰ " + it["text"])
+            if self.win.theme.fx is not None:
+                self.win.theme.fx.play("warn")
+            if it["kind"] == "start" and it["auto_open"] and it["link"] and "#snooze" not in it["key"]:
+                open_link(self.win, it["link"])                                       # auto-open: straight into the meeting
+            elif it["kind"] != "day" or it["link"]:
+                dlg = EventAlertDialog(self.win, it); self._alerts = [a for a in getattr(self, "_alerts", []) if a.isVisible()] + [dlg]; dlg.show(); dlg.raise_()
+            shown += 1
+        if items:
+            ce_svc.mark_fired(self.db, [i for i in items if "#snooze" not in i["key"]])
+        return shown
 
     def morning_check(self) -> None:
         """Once a day: tell you what slipped and what to do first (the Catch-up page has the full plan)."""

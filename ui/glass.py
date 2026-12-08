@@ -22,6 +22,8 @@ from PyQt5.QtWidgets import QCheckBox, QFrame, QPushButton, QWidget
 THEMES: Dict[str, Dict[str, object]] = {
     "tokyo_night": {"label": "Tokyo Night", "dark": True, "bg": "#14151F", "glass": "#C0CAF5", "glass_a": "16", "text": "#C0CAF5", "muted": "#8A93B8",
                     "blobs": ("#3D59A1", "#7AA2F7", "#BB9AF7", "#1F2335"), "acc": ("#7AA2F7", "#7DCFFF", "#BB9AF7")},
+    "freelog": {"label": "FreeLog Blue", "dark": True, "bg": "#010B2B", "glass": "#7FA6FF", "glass_a": "14", "text": "#FFFFFF", "muted": "#8DA3DB",
+                "blobs": ("#0B3FB4", "#1754CD", "#0088FE", "#082773"), "acc": ("#0088FE", "#01DAFD", "#853FFC")},
     "catppuccin": {"label": "Catppuccin Mocha", "dark": True, "bg": "#181825", "glass": "#CDD6F4", "glass_a": "16", "text": "#CDD6F4", "muted": "#9399B2",
                    "blobs": ("#45475A", "#89B4FA", "#F5C2E7", "#74C7EC"), "acc": ("#89B4FA", "#94E2D5", "#CBA6F7")},
     "rose_pine": {"label": "Rosé Pine", "dark": True, "bg": "#16141F", "glass": "#E0DEF4", "glass_a": "15", "text": "#E0DEF4", "muted": "#908CAA",
@@ -39,7 +41,7 @@ THEMES: Dict[str, Dict[str, object]] = {
 }
 LEGACY_THEMES = {"liquid_dark": "tokyo_night", "liquid_light": "paper", "midnight": "nord", "aurora": "forest", "neon": "catppuccin", "sakura_soft": "sakura",
                  "midnight_calm": "nord", "paper_calm": "paper", "latte_light": "latte", "forest_focus": "forest", "tokyo": "tokyo_night"}
-DEFAULT_THEME = "tokyo_night"
+DEFAULT_THEME = "freelog"
 ACCENTS = THEMES[DEFAULT_THEME]["acc"]
 
 

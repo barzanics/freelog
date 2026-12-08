@@ -42,7 +42,7 @@ def tracked_segments(db: Database, day: dt.date, now: Optional[dt.datetime] = No
     out = []
     for r in db.conn.execute("SELECT * FROM entries WHERE status IN ('done','running') AND start_utc>=? AND start_utc<?", ((lo - dt.timedelta(days=1)).isoformat(), hi.isoformat())):
         e = TimeEntry.from_row(r)
-        end = e.end_utc or now
+        end = e.end_utc or (now if e.status == Status.RUNNING else e.start_utc + dt.timedelta(seconds=e.duration_sec))
         a, b = max(e.start_utc, lo), min(end, hi)
         if b > a:
             out.append({"start": a, "end": b, "minutes": _minutes((a, b)), "entry_id": e.id, "project_id": e.project_id, "project": names.get(e.project_id or "", ""), "title": e.title,

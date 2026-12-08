@@ -47,3 +47,6 @@
 - Catch-up: scoring, five actions, capacity-aware plan, honest postponement log, morning briefing, missed routine check boxes.
 - Calendar engine (migration v8): recurring events, reminders (day / hour / minutes / start), safe links, auto-open, quick text parser, day analysis, geometry, operations. Hourly check-in service.
 - Floating bubble glow can no longer clip into a square; quick project in the task dialog.
+- FreeLog Blue design: new shell (sidebar with the BARZANICS logo and nine sections, header with greeting / search / bell / theme / window controls, status strip) and seven dashboard cards painted in the mockup's own coordinates, mirrored for RTL; frameless window with native move / resize; every existing page stays reachable through section sub-navigation and Ctrl+K.
+- Hourly check-in popup (forced, modal), calendar UI (time grids, month, drag / resize / create, insights), event reminder pop-up with countdown / Join / auto-open, quick event mode in the floating panel.
+- Fixed: a finished task without an end time was counted as tracked time until "now" (day analysis and ledger).

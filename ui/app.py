@@ -28,6 +28,8 @@ from . import dashboard as dash
 from . import routines_ui as ru
 from . import catchup_ui as cuu
 from . import client_reports_ui as crp
+from . import calendar_ui as calui
+from . import fl_shell
 from ..services import catchup as catchup_svc
 from . import lists_ui as lu
 from . import pages_extra as px
@@ -45,7 +47,7 @@ log = logging.getLogger("worktracker.app")
 # (page key, icon). The order is also the order pages are built and stacked.
 NAV = (("dashboard", "dashboard"), ("today", "today"), ("tasks", "tasks"), ("catchup", "flag"), ("lists", "check"), ("board", "board"), ("calendar", "calendar"), ("planner", "planner"), ("matrix", "matrix"),
        ("projects", "projects"), ("pm", "pm"), ("habits", "habits"), ("routines", "bell"), ("goals", "goals"), ("team", "team"), ("billing", "billing"), ("reports", "reports"), ("client_reports", "reports"),
-       ("analytics", "analytics"), ("screenshots", "screenshots"), ("entries", "list"), ("tools", "tools"), ("settings", "settings"))
+       ("analytics", "analytics"), ("screenshots", "screenshots"), ("entries", "list"), ("tools", "tools"), ("settings", "settings"), ("about", "bubble"))
 PAGE_KEYS = tuple(k for k, _ in NAV)
 COLLAPSE_BELOW = 1060
 ONE_COLUMN_BELOW = 900
@@ -90,13 +92,7 @@ class App(MainWindow):
         self.sounds = SoundPlayer(self.data_dir / "sounds", bool(db.get_setting("sound_enabled", True)), int(db.get_setting("sound_volume", 55)) / 100)
         self.fx = FX(self.drip, self.sounds, self.theme.lite); self.theme.fx = self.fx
         self.drip.enabled = bool(db.get_setting("fx_enabled", True)) and not self.theme.lite
-        lay = QHBoxLayout(self.root); lay.setContentsMargins(16, 16, 16, 16); lay.setSpacing(14)
-        self.side = GlassCard(self.theme, parent=self.root); self.side.setFixedWidth(214)
-        self._build_sidebar()
-        main = QVBoxLayout(); main.setSpacing(12)
-        main.addLayout(self._build_header())
-        self.pages = QStackedWidget(); main.addWidget(self.pages, 1)
-        lay.addWidget(self.side); lay.addLayout(main, 1)                   # sidebar first => on the right in Persian (RTL), on the left in English
+        fl_shell.install_shell(self)                                          # the FreeLog shell: sidebar, header, sub-navigation, status strip
 
         # ---- services used by the pages
         self.projects_svc, self.billing, self.undo = ProjectService(db), Billing(db), UndoManager(db)
@@ -118,12 +114,13 @@ class App(MainWindow):
         self._build_dashboard()
         self.dash_cards["tip"] = (po.build_tip_card(self), 1)
         self.layout_dashboard()
-        pn.build_today(self); pn.build_tasks(self); cuu.build_catchup(self); lu.build_lists(self); pn.build_board(self); pn.build_calendar(self); px.build_planner(self); pm.build_matrix(self)
+        fl_shell.replace_dashboard(self)
+        pn.build_today(self); pn.build_tasks(self); cuu.build_catchup(self); lu.build_lists(self); pn.build_board(self); calui.build_calendar(self); px.build_planner(self); pm.build_matrix(self)
         pn.build_projects(self); pm.build_pm(self); pn.build_habits_page(self); ru.build_routines(self); pn.build_goals(self); px.build_team(self); self._build_billing()
-        po.build_reports(self); crp.build_client_reports(self); px.build_analytics(self); po.build_screenshots(self); self._build_entries(); pm.build_tools(self); po.build_settings_page(self)
+        po.build_reports(self); crp.build_client_reports(self); px.build_analytics(self); po.build_screenshots(self); self._build_entries(); pm.build_tools(self); po.build_settings_page(self); fl_shell.build_about(self)
         assert self.pages.count() == len(NAV), "page order must match NAV"
         self._wrap_pages_in_scroll_areas()
-        self.nav_buttons[0][0].primary = True
+        self.sidebar.set_active("dashboard")
         if self.pomo.running:
             self.pomo_timer.start()
 
@@ -303,6 +300,8 @@ class App(MainWindow):
         self.collapse_btn = GlassButton(S["collapse"], self.theme, icon="chevron_right"); self.collapse_btn.clicked.connect(lambda: self.set_sidebar(not self._collapsed)); v.addWidget(self.collapse_btn)
 
     def set_sidebar(self, collapsed: bool) -> None:
+        if getattr(self, "sidebar", None) is not None:                 # the FreeLog sidebar has a fixed width; nothing to collapse
+            return
         if collapsed == self._collapsed:
             return
         self._collapsed = collapsed
@@ -352,19 +351,29 @@ class App(MainWindow):
         if n in self._detached:
             self._detached[n].raise_(); self._detached[n].activateWindow(); return
         self.pages.setCurrentIndex(n)
-        for i, (b, _k) in enumerate(self.nav_buttons):
-            b.primary = (i == n); b.update()
-        self.hd_title.setText(S[key])
+        self.sidebar.set_active(key); self.header.set_page(key); self.subnav.set_group(key)
         self.refresh_visible()
         if self.theme.fx is not None and self.isVisible():
             self.theme.fx.play("bloop", 0.4)
+
+    def _refresh_fl_dashboard(self) -> None:
+        legacy = getattr(self, "refresh_dashboard", None)
+        if callable(legacy):
+            try:
+                legacy()
+            except Exception:  # noqa: BLE001 - the hidden classic dashboard must never break the new one
+                log.debug("classic dashboard refresh failed", exc_info=True)
+        self.dash_page.refresh()
+
+    def refresh_dashboard_page(self) -> None:
+        self.dash_page.refresh()
 
     def current_key(self) -> str:
         return PAGE_KEYS[max(0, self.pages.currentIndex())]
 
     def refresh_visible(self) -> None:
         key = self.current_key()
-        fn = {"today": lambda: pn.refresh_today(self), "tasks": lambda: pn.refresh_tasks(self), "catchup": lambda: cuu.refresh_catchup(self), "lists": lambda: lu.refresh_lists(self), "board": lambda: pn.refresh_board(self), "calendar": lambda: pn.refresh_calendar(self),
+        fn = {"dashboard": self._refresh_fl_dashboard, "about": lambda: None, "today": lambda: pn.refresh_today(self), "tasks": lambda: pn.refresh_tasks(self), "catchup": lambda: cuu.refresh_catchup(self), "lists": lambda: lu.refresh_lists(self), "board": lambda: pn.refresh_board(self), "calendar": lambda: calui.refresh_calendar(self),
               "planner": lambda: px.refresh_planner(self), "matrix": lambda: pm.refresh_matrix(self), "projects": lambda: pn.refresh_projects(self), "pm": lambda: pm.refresh_pm(self),
               "habits": lambda: pn.refresh_habits_page(self), "routines": lambda: ru.refresh_routines(self), "goals": lambda: pn.refresh_goals(self), "team": lambda: px.refresh_team(self), "billing": self.refresh_billing,
               "reports": lambda: po.refresh_reports(self), "client_reports": lambda: crp.refresh_client_reports(self), "analytics": lambda: px.refresh_analytics(self), "screenshots": lambda: po.refresh_screenshots(self),

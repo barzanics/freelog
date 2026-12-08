@@ -17,7 +17,8 @@ from PyQt5.QtGui import QBrush, QColor, QLinearGradient, QPainter, QPainterPath,
 from PyQt5.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QVBoxLayout, QWidget
 
 from ..core.models import Project
-from ..services import geometry as geo, lists as LS, quick, quickadd
+from ..core.persian import tr
+from ..services import calendar_events as CE, geometry as geo, lists as LS, quick, quickadd
 from . import icons
 from .forms import FlowLayout, Segmented, chip_button
 from .glass import GlassButton, LiquidCheck, qcolor
@@ -56,7 +57,7 @@ class QuickPanel(QFrame):
         t = QLabel(S["qa_title"]); f = t.font(); f.setPointSizeF(13.5); f.setBold(True); t.setFont(f); head.addWidget(t, 1)
         op = GlassButton("", self.theme, icon="home"); op.setFixedSize(38, 38); op.setToolTip(S["qa_open"]); op.clicked.connect(self._open_app); head.addWidget(op)
         root.addLayout(head)
-        self.mode = Segmented([(S["qa_task"], "task"), (S["qa_log"], "log"), (S["qa_timer"], "timer"), (S["qa_list"], "list")], wrap=False)
+        self.mode = Segmented([(S["qa_task"], "task"), (S["qa_log"], "log"), (S["qa_timer"], "timer"), (S["qa_list"], "list"), (tr("رویداد", "Event"), "event")], wrap=False)
         self.mode.setValue(self.db.get_setting("float_mode", "task"), emit=False); self.mode.changed.connect(self._mode_changed)
         root.addWidget(self.mode)
         self.edit = QLineEdit(placeholderText=S["qa_hint"]); self.edit.textChanged.connect(self._preview); self.edit.returnPressed.connect(self.submit)
@@ -91,10 +92,10 @@ class QuickPanel(QFrame):
 
     def _mode_changed(self, mode) -> None:
         self.db.set_setting("float_mode", mode)
-        self.go.setText({"task": S["qa_add"], "log": S["qa_log_it"], "timer": S["qa_start"], "list": S["qa_add"]}.get(mode, S["qa_add"]))
-        self.edit.setPlaceholderText({"task": S["qa_hint"], "log": S["qa_hint_log"], "timer": S["qa_hint_timer"], "list": S["qa_hint_list"]}.get(mode, S["qa_hint"]))
+        self.go.setText({"task": S["qa_add"], "log": S["qa_log_it"], "timer": S["qa_start"], "list": S["qa_add"], "event": S["qa_add"]}.get(mode, S["qa_add"]))
+        self.edit.setPlaceholderText({"task": S["qa_hint"], "log": S["qa_hint_log"], "timer": S["qa_hint_timer"], "list": S["qa_hint_list"], "event": tr("جلسه با مشتری فردا 15:00 یک ساعت https://… یادآوری 1d,2h", "Call with Acme tomorrow 3pm 1h https://… remind 1d,2h")}.get(mode, S["qa_hint"]))
         is_list = mode == "list"
-        self.dur_host.setVisible(not is_list); self.proj_host.setVisible(not is_list); self.list_row.setVisible(is_list); self.check_host.setVisible(is_list)
+        self.dur_host.setVisible(mode not in ("list", "event")); self.proj_host.setVisible(mode not in ("list", "event")); self.list_row.setVisible(is_list); self.check_host.setVisible(is_list)
         if is_list:
             self._rebuild_lists()
         self._preview()
@@ -193,8 +194,24 @@ class QuickPanel(QFrame):
             self.theme.fx.play("success")
         self._rebuild_lists(); self.win.refresh_all(); self.edit.setFocus()
 
+    def _submit_event(self, text: str) -> None:
+        try:
+            r = CE.parse_quick(text)
+            ev = CE.add_event(self.db, r["title"], r["start"], r["end"], r["kind"], link=r["link"], reminders=r["reminders"], recurrence=r["recurrence"], auto_open=bool(r["link"] and r["kind"] in ("webinar", "meeting")))
+        except CE.EventError as exc:
+            self.feedback.setStyleSheet("color:#FF8A9B;font-weight:bold;"); self.feedback.setText("⚠ " + str(exc)); self._shake(); return
+        from ..core.persian import to_fa_digits, to_tehran
+        self.feedback.setStyleSheet("color:#8FD8A8;font-weight:bold;")
+        self.feedback.setText("✓ " + to_fa_digits(f"{to_tehran(r['start']):%a %m-%d %H:%M} · " + tr("یادآور: ", "reminders: ") + ", ".join(f"{m // 1440}d" if m >= 1440 else f"{m // 60}h" if m >= 60 else f"{m}m" if m else tr("شروع", "start") for m in ev["reminders"])))
+        self.edit.clear()
+        if self.theme.fx is not None:
+            self.theme.fx.play("success")
+        self.win.refresh_all(); self.edit.setFocus()
+
     def submit(self) -> None:
         text = self.edit.text().strip()
+        if self.mode.value() == "event":
+            self._submit_event(text); return
         if self.mode.value() == "list":
             self._submit_list(text); return
         try:

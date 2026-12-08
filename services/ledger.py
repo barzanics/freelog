@@ -99,7 +99,7 @@ class Ledger:
         for r in self.db.conn.execute("SELECT * FROM entries WHERE status IN ('done','running') AND start_utc >= ? AND start_utc < ?",
                                         ((lo - dt.timedelta(days=1)).isoformat(), hi.isoformat())):
             e = TimeEntry.from_row(r)
-            end = e.end_utc or now
+            end = e.end_utc or (now if e.status.value == 'running' else e.start_utc + dt.timedelta(seconds=e.duration_sec))
             a, b = max(e.start_utc, lo), min(end, hi)
             if b > a:
                 out.append((a, b))

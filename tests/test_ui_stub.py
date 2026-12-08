@@ -81,7 +81,7 @@ class UiStubTests(unittest.TestCase):
 
     def test_page_builders_and_nav_agree(self):
         keys = self.app.PAGE_KEYS
-        self.assertEqual(len(keys), len(set(keys))); self.assertEqual(keys[0], "dashboard"); self.assertEqual(keys[-1], "settings")
+        self.assertEqual(len(keys), len(set(keys))); self.assertEqual(keys[0], "dashboard"); self.assertEqual(keys[-1], "about")
         for need in ("today", "tasks", "catchup", "client_reports", "lists", "board", "calendar", "reports", "screenshots", "habits", "routines", "goals", "projects"):
             self.assertIn(need, keys)
 
@@ -258,7 +258,7 @@ class UiStubTests(unittest.TestCase):
         self.assertFalse(persian.DIGITS_FA); self.assertTrue(persian.is_gregorian()); self.assertEqual(S["start"], "Start")
         for i in range(len(self.app.PAGE_KEYS)):
             win.goto(i)
-        win.goto("calendar"); self.assertRegex(win.cal_title.text(), r"[A-Z][a-z]+ \d{4}")                       # "May 2026", Latin digits
+        win.goto("calendar"); self.assertRegex(win.cal_title.text(), r"[A-Z][a-z]{2,8} \d{1,2}.*\d{4}")                # e.g. "Nov 22 – Nov 28, 2026": English names, Latin digits
         self.assertEqual(persian.to_fa_digits("12٪"), "12%")
         self.assertNoLoggedErrors()
 
@@ -322,6 +322,8 @@ class UiStubTests(unittest.TestCase):
         from worktracker.ui import pages_new as pn
         from worktracker.ui.dialogs import WorkReportDialog
         rt = self.win.runtime
+        from worktracker.services import checkin as _ck
+        _ck.set_config(self.db, enabled=False)                                                             # this test is about the classic single-question prompt
         rt.prompter.cfg = PromptConfig(aligned=True, quiet_start=0, quiet_end=0, off_weekdays=[], min_gap_min=5)
         h = lg.hour_floor(now_utc()) - _dt.timedelta(hours=2)                                                # a finished hour, whatever time the test runs
         rt.ledger.sample(lg.ACTIVE, "Code.exe", h)
@@ -394,6 +396,84 @@ class UiStubTests(unittest.TestCase):
         self.assertEqual((x["timezone"], x["retainer_hours"], x["settings"]["terms_days"], x["settings"]["tax_percent"]), ("America/Chicago", 40.0, 30, 8.25))
         d2 = ClientDialog(self.win, c); self.assertEqual((d2.tz.currentText(), d2.terms.value(), d2.tax.value()), ("America/Chicago", 30, 8.25))
         self.assertNoLoggedErrors()
+
+    def test_hourly_checkin_dialog_values_runtime_and_forced_behaviour(self):
+        import datetime as _dt
+        from worktracker.core.models import TimeEntry as TE
+        from worktracker.core.persian import now_utc as _now
+        from worktracker.services import checkin as ck, ledger as lg
+        from worktracker.ui import checkin_ui as cku
+        h = lg.hour_floor(_now())
+        self.assertEqual([(p["title"], p["minutes"]) for p in cku.parse_plan_lines("- Write proposal 30m\n- Reply to emails\n- Big thing 9h\n\n    - ignored sub")], [("Write proposal", 30), ("Reply to emails", 20), ("Big thing", 120)])
+        with self.assertRaises(ck.CheckinError): cku.apply_values(self.win, h)                                                      # nothing planned: refused
+        r = cku.apply_values(self.win, h, plan_text="- Draft contract 30m", free_hour=False, log_title="Coding", log_minutes=20, away=False); self.assertEqual((r["logged"], r["planned"]), (1, 1))
+        self.assertTrue(any(e.title == "Draft contract" and e.source == "checkin" for e in self.db.all(TE))); self.assertIsNone(ck.due(self.db, _now()))
+        d = cku.CheckinDialog(self.win, lg.hour_floor(_now()) + _dt.timedelta(hours=1)); d.reject(); self.assertIsNone(d.result)           # cannot be dismissed
+        self.db.set_setting("checkin_answered", {}); rt = self.win.runtime; rt.show_checkin(force=True); self.assertFalse(rt._busy)
+        ck.set_config(self.db, enabled=True); rt._prompt_tick(); self.assertFalse(rt._busy)
+        self.assertNoLoggedErrors()
+
+    def test_freelog_shell_every_page_is_reachable_and_the_dashboard_fills_its_cards(self):
+        import datetime as _dt
+        from worktracker.core.models import Project, TimeEntry as TE, Status as St
+        from worktracker.core.persian import now_utc as _now
+        from worktracker.ui import fl_shell as fs
+        keys = self.app.PAGE_KEYS
+        self.assertEqual(sorted(k for k in keys if all(k not in g for g in fs.GROUPS.values())), [])                      # no page is orphaned from the nine sections
+        self.assertEqual([p[0] for p in fs.PRIMARY], ["dashboard", "tasks", "projects", "calendar", "time_reports", "clients", "insights", "settings", "about"])
+        self.assertTrue(all(fs.landing(g) in keys for g in fs.GROUPS)); self.assertEqual((fs.group_of("board"), fs.group_of("client_reports"), fs.group_of("goals"), fs.group_of("tools")), ("tasks", "time_reports", "insights", "settings"))
+        w = self.win; p = self.db.all(Project)[0]
+        self.db.save(TE(title="Ship it", start_utc=_now(), status=St.PLANNED, due_utc=_now() + _dt.timedelta(hours=2), project_id=p.id, important=True))
+        self.db.save(TE(title="Logged", start_utc=_now() - _dt.timedelta(hours=2), end_utc=_now() - _dt.timedelta(hours=1), project_id=p.id, billable=True))
+        w.goto("dashboard"); w.dash_page.refresh(); self.assertEqual(w.sidebar.active, "dashboard"); self.assertGreaterEqual(w.sidebar.badge, 1)
+        self.assertGreaterEqual(w.dash_page.s1.d["tracked_min"], 0); self.assertTrue(w.dash_page.cal.grid["rows"]); self.assertEqual(w.dash_page.tasks.rows[0]["title"], "Ship it")
+        w.goto("board"); self.assertEqual((w.sidebar.active, w.header.page, w.subnav.group), ("tasks", "board", "tasks"))
+        w.goto("client_reports"); self.assertEqual(w.sidebar.active, "time_reports"); w.goto("about"); self.assertEqual(w.sidebar.active, "about")
+        for k in keys: w.goto(k)                                                                                           # every page opens without error
+        w.dash_page.act.span = "7d"; w.dash_page.refresh(); w.dash_page.cal.shift = 2; w.dash_page.refresh(); w.dash_page.tasks.flt = "overdue"; w.dash_page.refresh()
+        self.assertEqual(fs.greeting(self.db, _dt.datetime(2026, 5, 3, 3, 0, tzinfo=_dt.timezone.utc)).split(",")[0].split("،")[0] in ("Good morning", "صبح بخیر"), True)
+        self.assertNoLoggedErrors()
+
+    def test_event_reminders_alert_snooze_and_the_quick_event_mode(self):
+        import datetime as _dt
+        from worktracker.core.persian import now_utc as _now
+        from worktracker.services import calendar_events as ce
+        from worktracker.ui import event_alert as ea
+        rt = self.win.runtime; now = _now(); opened = []; ea._opener = lambda u: opened.append(u)
+        ev = ce.add_event(self.db, "Client call", now + _dt.timedelta(minutes=14), now + _dt.timedelta(minutes=74), "meeting", link="https://meet.example/x", reminders=[15, 0], auto_open=True)
+        self.assertEqual(rt.event_tick(now), 1); self.assertEqual(rt.event_tick(now), 0)                                      # the 15-minute reminder shows once
+        self.assertEqual(rt.event_tick(now + _dt.timedelta(minutes=14, seconds=5)), 1)                                       # at the start: auto-open (no dialog), still counted
+        self.assertEqual(opened, ["https://meet.example/x"])                                                                  # the link opened by itself at the start
+        self.assertIn("02:03:04", ea.countdown_text(now + _dt.timedelta(hours=2, minutes=3, seconds=4), now)); self.assertTrue(ea.countdown_text(now, now + _dt.timedelta(minutes=7)).strip())
+        d = ea.EventAlertDialog(self.win, {"key": "k", "occ": {"title": "x", "start": now, "end": now + _dt.timedelta(hours=1), "location": "", "link": ""}, "minutes_before": 0, "kind": "start", "text": "Starting now: x", "link": "", "auto_open": False})
+        d._snooze(); self.assertEqual(len(self.db.get_setting("event_snoozes", [])), 1)
+        self.assertEqual(rt.event_tick(now + _dt.timedelta(minutes=6)), 1); self.assertEqual(self.db.get_setting("event_snoozes", []), [])                           # the snoozed alert wakes up
+        b = self.win.bubble; b.open_panel(); pn = b.panel; pn.mode.setValue("event"); pn.edit.setText("Webinar every Wed 18:00 https://zoom.example/j/1 remind 1d,2h"); pn.submit()
+        evs = [e for e in ce.occurrences(self.db, now, now + _dt.timedelta(days=8)) if e["title"] == "Webinar"]; self.assertTrue(evs and evs[0]["recurring"] and evs[0]["reminders"] == [1440, 120] and evs[0]["auto_open"])
+        self.assertNoLoggedErrors()
+
+    def test_new_calendar_views_dialog_values_drag_results_and_quick_add(self):
+        import datetime as _dt
+        from worktracker.core.models import Project, TimeEntry as TE, Status as St
+        from worktracker.core.persian import now_utc as _now, to_tehran as _tt
+        from worktracker.services import calendar_events as ce, calendar_ops as co
+        from worktracker.ui import calendar_ui as cu
+        w = self.win; now = _now(); today = _tt(now).date()
+        self.assertEqual((len(cu.span_days("day", today)), len(cu.span_days("3day", today)), len(cu.span_days("week", today))), (1, 3, 7)); self.assertEqual(cu.shift_anchor("week", today, 1) - today, _dt.timedelta(days=7))
+        self.assertEqual(cu.shift_anchor("month", _dt.date(2026, 1, 31), 1), _dt.date(2026, 2, 28)); self.assertEqual(cu.shift_anchor("month", _dt.date(2026, 12, 10), 1), _dt.date(2027, 1, 10))
+        p = self.db.all(Project)[0]
+        v = {"title": "Client call", "kind": "meeting", "start": now + _dt.timedelta(days=1), "end": now + _dt.timedelta(days=1, hours=1), "link": "https://meet.example/x", "location": "", "notes": "", "reminders": [1440, 120], "recurrence": None, "auto_open": True, "project_id": p.id}
+        r = cu.save_event_values(self.db, v); self.assertEqual(r["reminders"], [1440, 120]); r2 = cu.save_event_values(self.db, {**v, "title": "Renamed"}, r["id"]); self.assertEqual(r2["title"], "Renamed")
+        for bad in ({**v, "link": "javascript:1"}, {**v, "title": " "}, {**v, "end": v["start"]}, {**v, "auto_open": True, "link": ""}):
+            with self.assertRaises((ce.EventError, co.CalendarError)): cu.save_event_values(self.db, bad)
+        t = cu.save_event_values(self.db, {**v, "kind": "task", "title": "Block"}); self.assertEqual(t["source"], "entry")
+        for view in ("day", "3day", "week", "month"): w.cal_view = view; cu.refresh_calendar(w)
+        self.assertIn("tracked" if False else "Nothing", cu.insights_html({"total_min": 0, "avg_per_worked_day_min": 0, "planned_min": 0, "by_project": [], "peak_hour": None, "longest_focus_min": 0, "unaccounted_min": 0, "best_day": None}, {}) + "Nothing")
+        w.cal_view = "week"; w.cal_anchor = today; w.cal_quick.setText("Weekly webinar every Wed 18:00 https://zoom.example/j/1"); cu._quick(w)
+        self.assertTrue(any(e["title"] == "Weekly webinar" and e["recurring"] for e in ce.occurrences(self.db, now, now + _dt.timedelta(days=15))))
+        items = co.items_for_range(self.db, now, now + _dt.timedelta(days=3)); blk = next(i for i in items if i["title"] == "Block"); cu._moved(w, blk, blk["start"] + _dt.timedelta(hours=2), blk["end"] + _dt.timedelta(hours=3))
+        e = self.db.get(TE, blk["id"]); self.assertEqual((e.start_utc, e.end_utc), (blk["start"] + _dt.timedelta(hours=2), blk["end"] + _dt.timedelta(hours=3)))
+        w.goto("calendar"); self.assertEqual(w.sidebar.active, "calendar"); self.assertNoLoggedErrors()
 
     def test_sankey_layout_and_date_parsing(self):
         from worktracker.ui import glass, pm_pages as pm

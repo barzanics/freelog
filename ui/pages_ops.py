@@ -527,6 +527,8 @@ def _sec_prompt(win, sec: Section) -> None:
     sec.add("", _row(S["prompt_enabled"], _bind_dict(win, "prompt_config", "enabled", LiquidSwitch(win.theme), d)))
     sec.add("", _row(S["prompt_forced"], _bind_dict(win, "prompt_config", "forced", LiquidSwitch(win.theme), d)))
     sec.add("", _row(S["prompt_aligned"], _bind_dict(win, "prompt_config", "aligned", LiquidSwitch(win.theme), d)))
+    from . import checkin_ui
+    sec.add("", checkin_ui.settings_row(win))
     sec.pair(S["prompt_interval"], _bind_dict(win, "prompt_config", "interval_min", _plain_spin(5, 480, " " + S["min"]), d), S["prompt_snoozes"], _bind_dict(win, "prompt_config", "max_snoozes", _plain_spin(0, 10, ""), d))
     sec.pair(S["prompt_snooze_min"], _bind_dict(win, "prompt_config", "snooze_min", _plain_spin(1, 120, " " + S["min"]), d), S["prompt_min_gap"], _bind_dict(win, "prompt_config", "min_gap_min", _plain_spin(1, 240, " " + S["min"]), d))
     q = Section(S["quiet_hours"]); q.pair(S["quiet_from"], _bind_dict(win, "prompt_config", "quiet_start", _plain_spin(0, 23, ":00"), d), S["quiet_to"], _bind_dict(win, "prompt_config", "quiet_end", _plain_spin(0, 23, ":00"), d))

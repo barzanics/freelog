@@ -122,3 +122,6 @@ Done + tested: client report engine, project health, client ops, catch-up, lists
 UI written but not visually verified on a real display: all pages above. Google Tasks tested against a fake API only.
 In progress: hourly check-in popup, calendar grid UI (day / 3-day / week / month, drag & resize), event reminder pop-up with countdown + join button.
 Planned: e-mail sending, local client portal, scheduler, promise / client-health screens.
+
+# v7 UI (written from the supplied mockups; painting not visually verified here)
+FreeLog shell + dashboard cards, calendar grids and month, check-in popup, event alert. Not built: e-mail sending, local portal, scheduler, promise / client-health screens, 12 themes x 6 modes.
