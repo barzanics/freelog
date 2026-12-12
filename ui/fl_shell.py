@@ -8,7 +8,7 @@ import datetime as dt
 import getpass
 import logging
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from PyQt5.QtCore import QEvent, QObject, QPointF, QRectF, Qt
 from PyQt5.QtGui import QBrush, QLinearGradient, QPainterPath, QPen, QPixmap
@@ -66,12 +66,23 @@ def last_backup_text(win) -> str:
 
 
 # ----------------------------------------------------------------------------- sidebar
-class Sidebar(Card):
+class _Pixel(Card):
+    """Shell parts are laid out in real pixels (never stretched), so circles stay circles at every window size."""
+    @property
+    def kx(self) -> float:
+        return 1.0
+
+    @property
+    def ky(self) -> float:
+        return 1.0
+
+
+class Sidebar(_Pixel):
     DW, DH, RADIUS = 245.0, 870.0, 26.0
 
     def __init__(self, win) -> None:
         super().__init__(win)
-        self.setFixedWidth(245); self.active, self.badge = "dashboard", 0
+        self.setFixedWidth(245); self.setMinimumHeight(430); self.active, self.badge = "dashboard", 0
         self._logo: Optional[QPixmap] = None
 
     def set_active(self, page_key: str) -> None:
@@ -85,41 +96,53 @@ class Sidebar(Card):
 
     def on_click(self, key: str) -> None:
         if key.startswith("nav:"):
-            g = key[4:]
-            self.win.goto(landing(g))
+            self.win.goto(landing(key[4:]))
+
+    def metrics(self) -> Dict[str, Any]:
+        """Everything adapts to the height: logo size, where the menu starts, row pitch, and whether the tagline / privacy card fit."""
+        H = self.height()
+        logo_h = 175 if H >= 820 else 120 if H >= 690 else 0
+        name_y = 14 + logo_h + (6 if logo_h else 0)
+        tag = H >= 820
+        start = name_y + (60 if tag else 46 if logo_h else 40) + (6 if tag else 0)
+        pitch = 46 if H >= 820 else 42 if H >= 690 else 38
+        return {"logo_h": logo_h, "name_y": name_y, "tag": tag, "start": start, "pitch": pitch, "privacy": H >= start + 9 * pitch + 124}
 
     def draw(self, p) -> None:
+        m, H = self.metrics(), self.height()
         lg = self.logo()
-        if lg is not None and not lg.isNull():
-            r = self.R(40, 14, 165, 175); p.drawPixmap(r.toRect(), lg)
-        else:
-            self.T(p, 20, 70, 205, 40, "BARZANICS", TXT, 20, W_BOLD, "c")
-        self.T(p, 10, 202, 225, 40, "FreeLog", TXT, 29, W_BOLD, "c"); self.T(p, 10, 240, 225, 22, "Track. Plan. Achieve.", MUT, 14, W_MED, "c")
+        if m["logo_h"] and lg is not None and not lg.isNull():
+            w = m["logo_h"] * 0.947; r = self.R((245 - w) / 2, 14, w, m["logo_h"]); p.drawPixmap(r.toRect(), lg)
+        self.T(p, 10, m["name_y"], 225, 38, "FreeLog", TXT, 27 if m["logo_h"] else 22, W_BOLD, "c")
+        if m["tag"]:
+            self.T(p, 10, m["name_y"] + 36, 225, 22, "Track. Plan. Achieve.", MUT, 14, W_MED, "c")
         for i, (g, ic, fa, en, _land) in enumerate(PRIMARY):
-            y = 296 + 46 * i
+            y, ph = m["start"] + m["pitch"] * i, m["pitch"]
             if g == self.active:
-                r = self.R(13, y, 220, 46); gr = QLinearGradient(r.topLeft(), r.topRight()); gr.setColorAt(0, qc("#0A8FFF")); gr.setColorAt(1, qc("#1B5BEF"))
+                r = self.R(13, y, 220, ph - 2); gr = QLinearGradient(r.topLeft(), r.topRight()); gr.setColorAt(0, qc("#0A8FFF")); gr.setColorAt(1, qc("#1B5BEF"))
                 glow = QPainterPath(); glow.addRoundedRect(r.adjusted(-3, -3, 3, 3), 20, 20); p.fillPath(glow, qc("#1E8CFF", 60))
-                p.setPen(QPen(qc("#7DBBFF", 140), 1.2)); p.setBrush(QBrush(gr)); p.drawRoundedRect(r, 18, 18)
-            self.icon(p, ic, 32, y + 10, 26, "#FFFFFF" if g == self.active else "#8DB4FF", width=1.9)
-            self.T(p, 76, y, 140, 46, tr(fa, en), TXT if g == self.active else TXT2, 16.5, W_BOLD if g == self.active else W_MED)
+                p.setPen(QPen(qc("#7DBBFF", 140), 1.2)); p.setBrush(QBrush(gr)); p.drawRoundedRect(r, 16, 16)
+            self.icon(p, ic, 30, y + (ph - 26) / 2 - 1, 26, "#FFFFFF" if g == self.active else "#8DB4FF", width=1.9)
+            self.T(p, 70, y, 120, ph - 2, tr(fa, en), TXT if g == self.active else TXT2, 16, W_BOLD if g == self.active else W_MED)
             if g == "tasks" and self.badge:
-                p.setPen(Qt.NoPen); p.setBrush(qc("#1E6BFF")); p.drawEllipse(self.R(190, y + 9, 28, 28)); self.T(p, 190, y + 9, 28, 28, str(self.badge), TXT, 13.5, W_BOLD, "c")
-            self.hit(13, y, 220, 46, f"nav:{g}")
-        pr = self.R(12, 754, 221, 104); glass_panel(p, pr, 20 * self.k, "green")
-        p.setPen(Qt.NoPen); p.setBrush(qc("#0A8F5B", 230)); sh = self.R(22, 770, 40, 44); p.drawRoundedRect(sh, 12, 12); self.icon(p, "shield", 28, 778, 28, "#FFFFFF", width=2.0)
-        self.T(p, 72, 766, 150, 24, tr("داده‌های شما", "Your data"), TXT, 15.5, W_BOLD); self.T(p, 72, 788, 156, 22, tr("فقط روی این دستگاه است", "stays on this device"), TXT2, 13, W_MED)
-        pill(p, self.R(24, 822, 197, 26), "#13BD86", "#0A8F5B"); self.T(p, 24, 822, 197, 26, tr("100% خصوصی", "100% Private"), "#FFFFFF", 14, W_BOLD, "c")
+                p.setPen(Qt.NoPen); p.setBrush(qc("#1E6BFF")); p.drawEllipse(self.R(188, y + (ph - 28) / 2, 28, 28)); self.T(p, 188, y + (ph - 28) / 2, 28, 28, str(min(self.badge, 99)), TXT, 13, W_BOLD, "c")
+            self.hit(13, y, 220, ph - 2, f"nav:{g}")
+        if m["privacy"]:
+            top = H - 116; pr = self.R(12, top, 221, 104); glass_panel(p, pr, 20, "green")
+            p.setPen(Qt.NoPen); p.setBrush(qc("#0A8F5B", 230)); p.drawRoundedRect(self.R(22, top + 16, 42, 42), 13, 13); self.icon(p, "shield", 29, top + 23, 28, "#FFFFFF", width=2.0)
+            self.T(p, 74, top + 12, 150, 24, tr("داده‌های شما", "Your data"), TXT, 15, W_BOLD); self.T(p, 74, top + 34, 152, 22, tr("فقط روی این دستگاه", "stays on this device"), TXT2, 12.5, W_MED)
+            pill(p, self.R(24, top + 68, 197, 26), "#13BD86", "#0A8F5B"); self.T(p, 24, top + 68, 197, 26, tr("100% خصوصی", "100% Private"), "#FFFFFF", 13.5, W_BOLD, "c")
 
 
 # ----------------------------------------------------------------------------- header
-class Header(Card):
+class Header(_Pixel):
     DW, DH = 1402.0, 100.0
 
     def __init__(self, win) -> None:
         super().__init__(win)
         self.setFixedHeight(100); self.page, self.bell = "dashboard", 0
         self._avatar = None
+        self.setMinimumWidth(420)
 
     def panel(self, p) -> None:
         pass
@@ -139,15 +162,31 @@ class Header(Card):
 
     def on_click(self, key: str) -> None:
         w = self.win
-        {"avatar": lambda: __import__("worktracker.ui.profile_ui", fromlist=["x"]).ProfileDialog(w).exec_(), "search": w.open_palette, "bell": lambda: w.goto("catchup"), "settings": lambda: w.goto("settings"), "min": w.showMinimized,
-         "max": lambda: w.showNormal() if w.isMaximized() else w.showMaximized(), "close": w.close, "moon": self.toggle_theme}[key]()
+        if key == "tip":
+            w.tip_offset = getattr(w, "tip_offset", 0) + 1; self._tip_text(True); self.update(); return
+        {"avatar": lambda: __import__("worktracker.ui.profile_ui", fromlist=["x"]).ProfileDialog(w).exec_(), "search": w.open_palette, "bell": lambda: w.goto("catchup"), "settings": lambda: w.goto("settings"),
+         "min": w.showMinimized, "max": lambda: w.showNormal() if w.isMaximized() else w.showMaximized(), "close": w.close, "moon": self.toggle_theme}[key]()
 
     def toggle_theme(self) -> None:
         cur = self.win.db.get_setting("theme", "freelog")
         self.win.apply_theme("paper" if cur == "freelog" else "freelog")
 
+    def _tip_text(self, refresh: bool = False) -> str:
+        """The day's tip / motivation, shown as one elegant line under the greeting (click it for the next one)."""
+        if not self.win.db.get_setting("tips_enabled", True):
+            return tr("امروز را عالی بسازید", "Make today count. You've got this!")
+        try:
+            from .pages_ops import refresh_tip
+            if refresh or not getattr(self, "_tip", ""):
+                refresh_tip(self.win)
+                t = self.win.tip_btn.text()
+                self._tip = t if isinstance(t, str) and t.strip() else ""
+        except Exception:  # noqa: BLE001
+            self._tip = ""
+        return self._tip or tr("امروز را عالی بسازید", "Make today count. You've got this!")
+
     def resizeEvent(self, e) -> None:  # noqa: N802
-        self.win.hd_timer.setGeometry(self.R(540, 30, 170, 46).toRect()); super().resizeEvent(e)           # the running-timer chip sits left of the search box
+        self.win.hd_timer.setGeometry(self.R(max(140, self.width() - 620), 30, 150, 46).toRect()); super().resizeEvent(e)
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
         if e.button() == Qt.LeftButton and not any(r.contains(e.pos()) for r, _k in self._hit):
@@ -162,33 +201,48 @@ class Header(Card):
         super().mouseDoubleClickEvent(e)
 
     def draw(self, p) -> None:
-        db = self.win.db
-        r = self.R(14, 12, 78, 78); g = QLinearGradient(r.topLeft(), r.bottomRight()); g.setColorAt(0, qc("#3F9BFF")); g.setColorAt(1, qc("#0A3FD0"))
+        db, W = self.win.db, self.width()
+        frameless = not db.get_setting("native_titlebar", False)
+        right = 124 if frameless else 14
+        gear_x = W - right - 46; moon_x = gear_x - 54; bell_x = moon_x - 54
+        r = self.R(14, 12, 76, 76); g = QLinearGradient(r.topLeft(), r.bottomRight()); g.setColorAt(0, qc("#3F9BFF")); g.setColorAt(1, qc("#0A3FD0"))
         glow = QPainterPath(); glow.addEllipse(r.adjusted(-5, -5, 5, 5)); p.fillPath(glow, qc("#1E8CFF", 70)); p.setPen(QPen(qc("#9CCBFF", 200), 2)); p.setBrush(QBrush(g)); p.drawEllipse(r)
         pm = self._avatar_pixmap()
-        if pm is not None and not pm.isNull():                                  # the user's own photo, clipped to the glowing circle
-            clip = QPainterPath(); clip.addEllipse(r.adjusted(2, 2, -2, -2)); p.save(); p.setClipPath(clip); p.drawPixmap(r.adjusted(2, 2, -2, -2).toRect(), pm); p.restore()
+        if pm is not None and not pm.isNull():                                  # the user's own photo, centre-cropped to a true circle
+            inner = r.adjusted(3, 3, -3, -3); clip = QPainterPath(); clip.addEllipse(inner); p.save(); p.setClipPath(clip)
+            side = min(pm.width(), pm.height()); p.drawPixmap(inner.toRect(), pm, QRectF((pm.width() - side) / 2, (pm.height() - side) / 2, side, side).toRect()); p.restore()
         else:
-            avatar(p, r.center(), 30 * self.k, user_name(db), "#1E6BFF")
-        self.hit(14, 12, 78, 78, "avatar")
+            avatar(p, r.center(), 30, user_name(db), "#1E6BFF")
+        self.hit(14, 12, 76, 76, "avatar")
+        search_w = min(372, bell_x - 18 - 108 - 300)
+        show_search = search_w >= 170
+        sx = bell_x - 18 - (search_w if show_search else 46)
+        text_w = max(60, sx - 18 - 108)
         if self.page == "dashboard":
-            self.T(p, 112, 12, 640, 48, greeting(db) + " ☀", TXT, 29, W_BOLD); self.T(p, 112, 58, 640, 28, tr("امروز را عالی بسازید", "Make today count. You've got this!"), MUT, 16.5, W_MED)
+            self.T(p, 108, 10, text_w, 46, greeting(db) + " ☀", TXT, 27, W_BOLD)
+            tip = self._tip_text()
+            self.icon(p, "star", 108, 62, 16, GOLD, fill=True, width=0.8); self.T(p, 130, 56, max(40, text_w - 22), 28, tip, MUT, 15, W_MED); self.hit(108, 56, text_w, 28, "tip")
         else:
-            self.T(p, 112, 14, 640, 48, S[self.page], TXT, 29, W_BOLD); self.T(p, 112, 58, 640, 28, "FreeLog", MUT, 16.5, W_MED)
-        sr = self.R(728, 26, 372, 50); p.setPen(QPen(qc("#2457D8", 170), 1.3)); p.setBrush(qc("#071B66", 170)); p.drawRoundedRect(sr, 25, 25); self.hit(728, 26, 372, 50, "search")
-        self.icon(p, "search", 748, 38, 26, TXT2, width=2.0); self.T(p, 786, 26, 220, 50, tr("جستجو در همه‌چیز...", "Search anything..."), TXT2, 16, W_MED)
-        p.setPen(Qt.NoPen); p.setBrush(qc("#FFFFFF", 22)); p.drawRoundedRect(self.R(1008, 36, 80, 30), 11, 11); self.T(p, 1008, 36, 80, 30, "Ctrl+K", TXT2, 14, W_SEMI, "c")
-        for x, ic, key in ((1138, "bell", "bell"), (1190, "moon", "moon"), (1242, "gear", "settings")):
+            self.T(p, 108, 14, text_w, 46, S[self.page], TXT, 27, W_BOLD); self.T(p, 108, 58, text_w, 28, "FreeLog", MUT, 15, W_MED)
+        if show_search:
+            sr = self.R(sx, 26, search_w, 50); p.setPen(QPen(qc("#2457D8", 170), 1.3)); p.setBrush(qc("#071B66", 170)); p.drawRoundedRect(sr, 25, 25)
+            self.icon(p, "search", sx + 18, 38, 26, TXT2, width=2.0); self.T(p, sx + 56, 26, max(30, search_w - 56 - 92), 50, tr("جستجو در همه‌چیز...", "Search anything..."), TXT2, 15, W_MED)
+            p.setPen(Qt.NoPen); p.setBrush(qc("#FFFFFF", 22)); p.drawRoundedRect(self.R(sx + search_w - 88, 36, 76, 30), 11, 11); self.T(p, sx + search_w - 88, 36, 76, 30, "Ctrl+K", TXT2, 13, W_SEMI, "c")
+        else:
+            c = self.R(sx, 30, 46, 46); p.setPen(QPen(qc("#2F6BFF", 120), 1.2)); p.setBrush(qc("#0B2A8E", 140)); p.drawEllipse(c); self.icon(p, "search", sx + 11, 41, 24, TXT, width=1.9)
+        self.hit(sx, 26, search_w if show_search else 46, 50, "search")
+        for x, ic, key in ((bell_x, "bell", "bell"), (moon_x, "moon", "moon"), (gear_x, "gear", "settings")):
             c = self.R(x, 30, 46, 46); p.setPen(QPen(qc("#2F6BFF", 120), 1.2)); p.setBrush(qc("#0B2A8E", 140)); p.drawEllipse(c); self.icon(p, ic, x + 11, 41, 24, TXT, width=1.9); self.hit(x, 30, 46, 46, key)
         if self.bell:
-            p.setPen(Qt.NoPen); p.setBrush(qc("#FF3D5E")); p.drawEllipse(self.R(1170, 24, 20, 20)); self.T(p, 1170, 24, 20, 20, str(min(self.bell, 99)), TXT, 12, W_BOLD, "c")
-        if not self.win.db.get_setting("native_titlebar", False):
-            for x, ic, key in ((1306, "min", "min"), (1340, "max", "max"), (1374, "close", "close")):
-                self.icon(p, ic, x, 8, 18, TXT2, width=1.8); self.hit(x - 6, 2, 30, 30, key)
+            p.setPen(Qt.NoPen); p.setBrush(qc("#FF3D5E")); p.drawEllipse(self.R(bell_x + 28, 24, 20, 20)); self.T(p, bell_x + 28, 24, 20, 20, str(min(self.bell, 99)), TXT, 12, W_BOLD, "c")
+        if frameless:
+            for k, (ic, key) in enumerate((("min", "min"), ("max", "max"), ("close", "close"))):
+                x = W - 110 + k * 34
+                self.icon(p, ic, x + 6, 10, 18, TXT2, width=1.8); self.hit(x, 4, 32, 30, key)
 
 
 # ----------------------------------------------------------------------------- sub-navigation (the pages inside a section)
-class SubNav(Card):
+class SubNav(_Pixel):
     DW, DH = 1402.0, 42.0
 
     def __init__(self, win) -> None:
@@ -218,7 +272,7 @@ class SubNav(Card):
 
 
 # ----------------------------------------------------------------------------- status strip
-class StatusStrip(Card):
+class StatusStrip(_Pixel):
     DW, DH, RADIUS = 1672.0, 58.0, 0.0
 
     def __init__(self, win) -> None:
@@ -233,27 +287,37 @@ class StatusStrip(Card):
         {"support": lambda: self.win.goto("about"), "auto": lambda: self.win.goto("settings"), "shots": lambda: self.win.goto("screenshots"), "gtasks": lambda: self.win.goto("lists")}.get(key, lambda: None)()
 
     def draw(self, p) -> None:
-        w = self.win
-        p.setPen(Qt.NoPen); p.setBrush(qc("#13E06A")); p.drawEllipse(self.R(24, 22, 15, 15))
-        self.T(p, 50, 10, 420, 38, tr("محلی", "Local") + " • " + last_backup_text(w), TXT2, 14.5, W_MED)
-        auto_on = bool(getattr(getattr(w, "auto", None), "cfg", None) and w.auto.cfg.enabled)
-        shots_on = bool(w.db.get_setting("shots_enabled", True))
-        g_on = bool(getattr(w, "_gtasks_service", None))
-        items = [("wave", tr("ردیابی خودکار", "Auto-tracking"), tr("فعال", "Active") if auto_on else tr("خاموش", "Off"), auto_on, "auto"),
-                 ("camera", tr("اسکرین‌شات", "Screenshots"), tr("روشن", "On") if shots_on else tr("خاموش", "Off"), shots_on, "shots"),
-                 ("G", "Google Tasks", tr("متصل", "Connected") if g_on else tr("وصل نیست", "Not connected"), g_on, "gtasks")]
-        x = 520.0
-        for ic, label, state, on, key in items:
+        w, W = self.win, self.width()
+        mode = "full" if W >= 1300 else "short" if W >= 960 else "icons"
+        p.setPen(Qt.NoPen); p.setBrush(qc("#13E06A")); p.drawEllipse(self.R(20, 22, 14, 14))
+        left_w = 0
+        if W >= 760:
+            left_w = min(380, max(150, W // 4)); self.T(p, 44, 10, left_w, 38, tr("محلی", "Local") + " • " + last_backup_text(w), TXT2, 14, W_MED)
+        auto_on = bool(w.db.get_setting("auto_config", {}).get("enabled", True)); shots_on = bool(w.db.get_setting("shots_enabled", True)); g_on = bool(getattr(w, "_gtasks_service", None))
+        items = [("wave", tr("ردیابی خودکار", "Auto-tracking"), tr("ردیابی", "Auto"), tr("فعال", "Active") if auto_on else tr("خاموش", "Off"), auto_on, "auto"),
+                 ("camera", tr("اسکرین‌شات", "Screenshots"), tr("تصویر", "Shots"), tr("روشن", "On") if shots_on else tr("خاموش", "Off"), shots_on, "shots"),
+                 ("G", "Google Tasks", "Tasks", tr("متصل", "Connected") if g_on else tr("وصل نیست", "Not connected"), g_on, "gtasks")]
+        pill_w = 166 if W >= 1000 else (44 if W >= 700 else 0)
+        avail = W - 44 - left_w - 24 - (pill_w + 24 if pill_w else 12)
+        step = {"full": 262, "short": 170, "icons": 62}[mode]
+        x = 44 + left_w + max(12.0, (avail - step * 3) / 2)
+        for ic, long_l, short_l, state, on, key in items:
             if ic == "G":
-                self.T(p, x, 10, 24, 38, "G", "#4C8DF6", 20, W_BOLD, "c")
+                self.T(p, x, 10, 22, 38, "G", "#4C8DF6", 19, W_BOLD, "c")
             else:
                 self.icon(p, ic, x, 17, 24, SKY, width=1.9)
-            tw = self.tw(f"{label}: ", 14.5, W_MED)
-            self.T(p, x + 32, 10, 220, 38, f"{label}: ", TXT2, 14.5, W_MED); self.T(p, x + 32 + tw, 10, 150, 38, state, GREEN if on else MUT, 14.5, W_BOLD)
-            self.hit(x, 8, 250, 42, key); x += 270
-            p.setPen(QPen(qc("#FFFFFF", 40), 1)); p.drawLine(self.R(x - 22, 16, 0, 0).topLeft(), self.R(x - 22, 42, 0, 0).topLeft())
-        r = self.R(1488, 7, 166, 44); g = QLinearGradient(r.topLeft(), r.bottomRight()); g.setColorAt(0, qc("#2A74F0")); g.setColorAt(1, qc("#0A3BD6")); p.setPen(QPen(qc("#6FA8FF", 190), 1.4)); p.setBrush(QBrush(g)); p.drawRoundedRect(r, 22, 22)
-        self.icon(p, "crown", 1502, 17, 26, GOLD, fill=True, width=1.0); self.T(p, 1534, 7, 116, 44, tr("حمایت از FreeLog", "Support FreeLog"), TXT, 14.5, W_BOLD); self.hit(1488, 7, 166, 44, "support")
+            if mode != "icons":
+                label = long_l if mode == "full" else short_l; tw = self.tw(f"{label}: ", 14, W_MED)
+                self.T(p, x + 30, 10, step - 40, 38, f"{label}: ", TXT2, 14, W_MED); self.T(p, x + 30 + tw, 10, step - 40 - tw, 38, state, GREEN if on else MUT, 14, W_BOLD)
+            else:
+                p.setPen(Qt.NoPen); p.setBrush(qc(GREEN if on else MUT)); p.drawEllipse(self.R(x + 27, 25, 8, 8))
+            self.hit(x, 8, step - 8, 42, key); x += step
+        if pill_w:
+            px = W - pill_w - 20; r = self.R(px, 7, pill_w, 44); g = QLinearGradient(r.topLeft(), r.bottomRight()); g.setColorAt(0, qc("#2A74F0")); g.setColorAt(1, qc("#0A3BD6")); p.setPen(QPen(qc("#6FA8FF", 190), 1.4)); p.setBrush(QBrush(g)); p.drawRoundedRect(r, 22, 22)
+            self.icon(p, "crown", px + (pill_w - 26) / 2 if pill_w < 100 else px + 14, 16, 26, GOLD, fill=True, width=1.0)
+            if pill_w > 100:
+                self.T(p, px + 46, 7, pill_w - 54, 44, tr("حمایت از FreeLog", "Support FreeLog"), TXT, 14, W_BOLD)
+            self.hit(px, 7, pill_w, 44, "support")
 
 
 # ----------------------------------------------------------------------------- the dashboard page
@@ -265,7 +329,7 @@ class DashboardPage(QWidget):
     def __init__(self, win) -> None:
         super().__init__()
         self.win = win
-        self.setMinimumSize(1120, 720)
+        self.setMinimumSize(1090, 580)
         go = win.goto
         self.s1, self.s2 = StatCard(win, "tracked", 302, "blue", lambda: go("reports")), StatCard(win, "billable", 300, "dark", lambda: go("billing"))
         self.s3, self.s4 = StatCard(win, "tasks", 379, "purple", lambda: go("tasks")), StatCard(win, "focus", 354, "green", lambda: go("analytics"))
@@ -277,9 +341,11 @@ class DashboardPage(QWidget):
         self.cal.raise_()
 
     def resizeEvent(self, e) -> None:  # noqa: N802
-        sx, sy = self.width() / 1382.0, self.height() / 737.0
+        """One scale for everything (the design's proportions are kept exactly); extra width is shared equally on both sides, extra height stays below."""
+        s = max(0.78, min(self.width() / 1382.0, self.height() / 737.0, 1.6))
+        ox = max(0.0, (self.width() - 1382.0 * s) / 2)
         for name, (x, y, w, h) in RECTS.items():
-            getattr(self, {"s1": "s1", "s2": "s2", "s3": "s3", "s4": "s4", "act": "act", "pomo": "pomo", "cal": "cal", "tasks": "tasks", "kan": "kan", "proj": "proj"}[name]).setGeometry(int(x * sx), int(y * sy), int(w * sx), int(h * sy))
+            getattr(self, name).setGeometry(int(ox + x * s), int(y * s), int(w * s), int(h * s))
         super().resizeEvent(e)
 
     def _span(self, span: str) -> None:
@@ -383,6 +449,11 @@ class EdgeResizer(QObject):
 
 def install_shell(win) -> None:
     """Build the FreeLog shell into ``win.root`` (replaces the old sidebar + header; the page stack and every page keep working)."""
+    d = Qt.LeftToRight if is_gregorian() else Qt.RightToLeft                  # one direction for the whole window, decided by the language
+    win.setLayoutDirection(d)
+    app = QApplication.instance()
+    if app is not None:
+        app.setLayoutDirection(d)
     outer = QVBoxLayout(win.root); outer.setContentsMargins(0, 0, 0, 0); outer.setSpacing(0)
     body = QHBoxLayout(); body.setContentsMargins(10, 10, 14, 8); body.setSpacing(14)
     win.sidebar = win.side = Sidebar(win)

@@ -576,3 +576,16 @@ class ChecklistAttachDialog(PopDialog):
         i = self.combo.currentData()
         if i is not None and 0 <= i < len(self.targets):
             self.bar.bind(*self.targets[i])
+
+
+class QuickAttachDialog(PopDialog):
+    """A small window to attach files while writing a new task, from any tab (shares the task dialog's pending list)."""
+
+    def __init__(self, win, main_bar: "AttachBar") -> None:
+        super().__init__(win, tr("پیوست‌ها", "Attachments"), "plus", 640)
+        self.main = main_bar
+        self.bar = AttachBar(win, main_bar.owner_type, main_bar.owner_id); self.bar.pending = main_bar.pending; self.bar.refresh(); self.body.addWidget(self.bar)
+        close = GlassButton(tr("تأیید", "Done"), self.theme, primary=True); close.clicked.connect(self.accept); self.buttons(close)
+
+    def done(self, r: int) -> None:
+        self.main.pending = self.bar.pending; self.main.refresh(); super().done(r)

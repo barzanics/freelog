@@ -140,37 +140,83 @@ class ActivityCard(Card):
 
 
 class PomodoroCard(Card):
+    """Focus timer: phase chips, a glowing progress ring with a moving knob, cycle dots, and Start / Reset / Skip."""
     DW, DH = 275.0, 294.0
+    COLORS = {"work": (CYAN, "#035EF3"), "short": ("#34D399", "#0E9F6E"), "long": ("#C4A1FF", "#7C3AED")}
 
     def __init__(self, win) -> None:
         super().__init__(win)
         self._t = QTimer(self); self._t.setInterval(1000); self._t.timeout.connect(self.update); self._t.start()
 
     def on_click(self, key: str) -> None:
-        {"start": self.win.pomo_toggle, "reset": self.win.pomo_do_reset, "gear": lambda: self.win.goto("settings")}[key]()
+        w = self.win
+        if key == "start":
+            w.pomo_toggle()
+        elif key == "reset":
+            w.pomo_do_reset()
+        elif key == "skip":
+            fn = getattr(w.pomo, "skip", None)
+            if callable(fn):
+                fn(); w.refresh_all()
+        elif key == "gear":
+            w.goto("settings")
+        self.update()
 
-    def state(self):
+    def state(self) -> Dict[str, Any]:
         from ..services import pomodoro as pm
         po = self.win.pomo
-        running = po.phase != pm.IDLE
+        ph = po.phase
+        running = ph != pm.IDLE
         secs = po.remaining() if running else int(getattr(po.cfg, "work_min", 25) * 60)
-        total = po.duration() if running else secs
-        label = {pm.WORK: tr("زمان تمرکز", "Focus Time"), pm.SHORT: tr("استراحت کوتاه", "Short Break"), pm.LONG: tr("استراحت بلند", "Long Break")}.get(po.phase, tr("زمان تمرکز", "Focus Time"))
-        return running, max(0, secs), max(1, total), label
+        total = po.duration() if running else max(1, secs)
+        key = {pm.WORK: "work", pm.SHORT: "short", pm.LONG: "long"}.get(ph, "work")
+        done = 0
+        try:
+            st = po.state()
+            for k in ("cycles_done", "completed", "cycle", "cycles", "sessions"):
+                if isinstance(st.get(k), int):
+                    done = st[k]; break
+        except Exception:  # noqa: BLE001
+            pass
+        per = int(getattr(po.cfg, "cycles_before_long", 4) or 4)
+        return {"key": key, "running": running, "paused": bool(getattr(po, "paused", False)), "secs": max(0, int(secs)), "total": max(1, int(total)), "done": done % per if per else 0, "per": per,
+                "label": {"work": tr("زمان تمرکز", "Focus Time"), "short": tr("استراحت کوتاه", "Short Break"), "long": tr("استراحت بلند", "Long Break")}[key]}
 
     def draw(self, p) -> None:
-        running, secs, total, label = self.state()
-        tomato(p, self.R(16, 14, 0, 0).topLeft() + QPointF(14 * self.k, 14 * self.k), 13 * self.k)
-        self.T(p, 52, 12, 170, 34, "Pomodoro Timer", TXT, 18, W_BOLD); self.icon(p, "gear", 240, 17, 24, TXT2); self.hit(236, 12, 34, 34, "gear")
-        c = self.R(137.5, 152, 0, 0).topLeft()
-        glow = QRadialGradient_ring(c, 100 * self.k); p.setPen(Qt.NoPen); p.setBrush(QBrush(glow)); p.drawEllipse(c, 100 * self.k, 100 * self.k)
-        ring(p, c, 84 * self.k, 8 * self.k, (1 - secs / total) if running else 0.82, CYAN, "#0B5BFF")
-        tomato(p, c + QPointF(0, -48 * self.k), 21 * self.k)
-        r = self.R(52, 128, 171, 56); p.setFont(font(40 * self.k, W_BOLD)); p.setPen(qc(TXT)); p.drawText(r, int(Qt.AlignCenter), f"{secs // 60:02d}:{secs % 60:02d}")
-        self.T(p, 52, 178, 171, 24, label, TXT2, 15.5, W_MED, "c")
-        b = self.R(42, 228, 136, 46); pill(p, b, "#0199FE", "#0032E3"); self.hit(42, 228, 136, 46, "start")
-        self.icon(p, "play", 70, 241, 20, "#FFFFFF", fill=True, width=1.0); self.T(p, 96, 228, 80, 46, tr("توقف", "Pause") if running and not getattr(self.win.pomo, "paused", False) else tr("شروع", "Start"), TXT, 17, W_BOLD, "l")
-        rb = self.R(192, 228, 46, 46); p.setPen(QPen(qc("#3C7DFF", 150), 1.4)); p.setBrush(qc("#0A2A8A", 170)); p.drawEllipse(rb); self.icon(p, "reset", 204, 240, 22, TXT); self.hit(192, 228, 46, 46, "reset")
+        st = self.state(); c1, c2 = self.COLORS[st["key"]]
+        tomato(p, self.R(30, 28, 0, 0).topLeft(), 13 * self.k); self.T(p, 52, 12, 170, 34, "Pomodoro Timer", TXT, 17.5, W_BOLD)
+        self.icon(p, "gear", 240, 17, 24, TXT2); self.hit(236, 12, 34, 34, "gear")
+        cw = 78
+        for i, (k, label) in enumerate((("work", tr("تمرکز", "Focus")), ("short", tr("کوتاه", "Short")), ("long", tr("بلند", "Long")))):
+            x = 14 + i * (cw + 6); r = self.R(x, 50, cw, 26)
+            if k == st["key"]:
+                pill(p, r, self.COLORS[k][0], self.COLORS[k][1], 215)
+            else:
+                p.setPen(QPen(qc("#3C7DFF", 90), 1)); p.setBrush(qc("#0B2A8E", 80)); p.drawRoundedRect(r, 13 * self.k, 13 * self.k)
+            self.T(p, x, 50, cw, 26, label, TXT if k == st["key"] else TXT2, 13, W_SEMI, "c")
+        c = self.R(137.5, 164, 0, 0).topLeft(); R = 72 * self.k
+        halo = QRadialGradient_ring(c, 100 * self.k); p.setPen(Qt.NoPen); p.setBrush(QBrush(halo)); p.drawEllipse(c, 100 * self.k, 100 * self.k)
+        frac = (1 - st["secs"] / st["total"]) if st["running"] else 0.0
+        import math
+        for i in range(60):                                                              # fine minute ticks around the ring
+            a = math.radians(90 - i * 6); big = i % 5 == 0
+            p.setPen(QPen(qc(c1 if (i / 60.0) <= frac and st["running"] else "#7FA2FF", 150 if big else 70), 1.6 if big else 1.0))
+            p.drawLine(QPointF(c.x() + (R + 12 * self.k) * math.cos(a), c.y() - (R + 12 * self.k) * math.sin(a)), QPointF(c.x() + (R + (17 if big else 15) * self.k) * math.cos(a), c.y() - (R + (17 if big else 15) * self.k) * math.sin(a)))
+        ring(p, c, R, 9 * self.k, frac if st["running"] else 0.0, c1, c2, "#16307E")
+        if st["running"] and frac > 0:
+            a = math.radians(90 - 360 * frac); kp = QPointF(c.x() + R * math.cos(a), c.y() - R * math.sin(a))
+            p.setPen(Qt.NoPen); p.setBrush(qc(c1, 70)); p.drawEllipse(kp, 11 * self.k, 11 * self.k); p.setBrush(qc("#FFFFFF")); p.drawEllipse(kp, 6 * self.k, 6 * self.k)
+        r = self.R(52, 128, 171, 58); p.setFont(font(44 * self.k, W_BOLD)); p.setPen(qc(TXT)); p.drawText(r, int(Qt.AlignCenter), f"{st['secs'] // 60:02d}:{st['secs'] % 60:02d}")
+        self.T(p, 52, 182, 171, 22, st["label"] if not st["paused"] else tr("مکث", "Paused"), TXT2, 14, W_MED, "c")
+        w_dots = st["per"] * 16
+        for i in range(st["per"]):
+            d = self.R(137.5 - w_dots / 2 + i * 16 + 4, 210, 9, 9); p.setPen(Qt.NoPen); p.setBrush(qc(c1) if i < st["done"] else qc("#7FA2FF", 70)); p.drawEllipse(d)
+        run = st["running"] and not st["paused"]
+        b = self.R(18, 242, 132, 44); pill(p, b, "#0199FE", "#0032E3"); self.hit(18, 242, 132, 44, "start")
+        self.icon(p, "play", 40, 254, 20, "#FFFFFF", fill=True, width=1.0)
+        self.T(p, 66, 242, 80, 44, tr("مکث", "Pause") if run else (tr("ادامه", "Resume") if st["paused"] else tr("شروع", "Start")), TXT, 16.5, W_BOLD)
+        for x, ic, key in ((160, "reset", "reset"), (214, "arrow", "skip")):
+            rb = self.R(x, 242, 44, 44); p.setPen(QPen(qc("#3C7DFF", 150), 1.4)); p.setBrush(qc("#0A2A8A", 170)); p.drawEllipse(rb); self.icon(p, ic, x + 11, 253, 22, TXT, width=1.9); self.hit(x, 242, 44, 44, key)
 
 
 def QRadialGradient_ring(c: QPointF, r: float):

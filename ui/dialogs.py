@@ -117,7 +117,7 @@ class PopDialog(QDialog):
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self); p.setRenderHint(QPainter.Antialiasing)
         k = max(0.0, min(1.12, self._spring.value))
-        s = 0.9 + 0.1 * k
+        s = 1.0 if self.theme.lite else 0.9 + 0.1 * k                      # animations off: the panel is full size at once - never smaller than its content
         r = QRectF(self.rect()).adjusted(12, 12, -12, -12)
         c = r.center(); p.translate(c); p.scale(s, s); p.translate(-c)
         for i, a in enumerate((26, 16, 9, 4)):                                   # soft shadow
@@ -294,6 +294,8 @@ class TaskDialog(PopDialog):
         if entry is not None:
             clb = GlassButton("📎 " + tr("پیوست آیتم‌های چک‌لیست و زیرتسک‌ها…", "Check-list item & sub-task attachments…"), self.theme); clb.clicked.connect(lambda: ChecklistAttachDialog(self.win, entry).exec_()); d5.add("", clb)
         page3 = self.scroll_page(d1, d2, d3, d5, d4)
+        self.setAcceptDrops(True); self.title.installEventFilter(self)
+        qa = GlassButton("📎", self.theme); qa.setToolTip(tr("پیوست (تصویر، صدا، فایل)", "Attach images, voice, files")); qa.clicked.connect(self._quick_attach); self.footer.insertWidget(0, qa)
 
         # ---- tab 4: repeat + reminders
         self.rec_type = _combo([(S["rec_none"], ""), (S["rec_daily"], "daily"), (S["rec_weekly"], "weekly"), (S["rec_monthly"], "monthly"), (S["rec_custom"], "custom")])
@@ -484,6 +486,26 @@ class TaskDialog(PopDialog):
             self.win.refresh_all(); self.title.clear(); self.subs.setItems([]); self.checklist.setItems([]); self.title.setFocus(); self.tabs.setValue(0); self.win.toast(S["saved_new"])
             return
         self.accept()
+
+    def _quick_attach(self) -> None:
+        from .attach_ui import QuickAttachDialog
+        QuickAttachDialog(self.win, self.attach_bar).exec_()
+
+    def eventFilter(self, obj, ev) -> bool:  # noqa: N802
+        from PyQt5.QtCore import QEvent
+        if obj is self.title and ev.type() == QEvent.KeyPress and ev.key() == Qt.Key_V and (ev.modifiers() & Qt.ControlModifier):
+            from .attach_ui import items_from_mime
+            if items_from_mime(QApplication.clipboard().mimeData()):         # an image / files on the clipboard: attach (plain text pastes normally)
+                return self.attach_bar.paste()
+        return False
+
+    def dragEnterEvent(self, e) -> None:  # noqa: N802
+        if e.mimeData().hasUrls() or e.mimeData().hasImage():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e) -> None:  # noqa: N802
+        if self.attach_bar.drop_mime(e.mimeData()):
+            e.acceptProposedAction()
 
     def _split_task(self) -> None:
         from .lists_ui import SplitTaskDialog

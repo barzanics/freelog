@@ -213,7 +213,9 @@ class Card(QWidget):
 
     @property
     def rtl(self) -> bool:
-        return self.layoutDirection() == Qt.RightToLeft
+        """Persian = right-to-left. Decided by the interface language (not by whatever direction Qt inherited), so text, icons and layout can never disagree."""
+        from ..core.persian import is_gregorian
+        return not is_gregorian()
 
     def R(self, x: float, y: float, w: float, h: float) -> QRectF:
         xx = x * self.kx

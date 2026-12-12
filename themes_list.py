@@ -1,1 +1,1 @@
-THEME_NAMES = ("freelog", "tokyo_night", "catppuccin", "rose_pine", "nord", "forest", "paper", "latte", "sakura")
+THEME_NAMES = ("freelog", "ios_dark", "ios_light", "miui", "aurora", "tokyo_night", "catppuccin", "rose_pine", "nord", "forest", "paper", "latte", "sakura")

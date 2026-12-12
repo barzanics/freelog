@@ -310,6 +310,11 @@ class MainWindow(QMainWindow):
         c = GlassCard(self.theme); return c
 
     def label(self, text="", size=11, bold=False, muted=False) -> QLabel:
+        lab = self._label_raw(text, size, bold, muted)
+        lab.setAlignment(Qt.AlignLeading | Qt.AlignVCenter)                  # "leading" flips with the language: right edge in Persian, left in English
+        return lab
+
+    def _label_raw(self, text="", size=11, bold=False, muted=False) -> QLabel:
         """Plain label. Colour comes from the global stylesheet (muted=True -> secondary colour), so switching themes restyles it live."""
         l = QLabel(text)
         f = l.font(); f.setPointSizeF(float(size)); f.setBold(bool(bold)); l.setFont(f)
