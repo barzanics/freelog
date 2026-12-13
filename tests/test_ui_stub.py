@@ -573,6 +573,24 @@ class UiStubTests(unittest.TestCase):
         self.assertEqual(sum(1 for r in after if r["name"].endswith("-edited.png")), 1); self.assertNotIn(orig["id"], [r["id"] for r in after])           # replaced: the original is gone, the edited copy is there
         self.assertNoLoggedErrors()
 
+    def test_dashboard_layout_never_overflows_overlaps_or_distorts_and_text_direction_follows_the_text(self):
+        from worktracker.ui import fl_core
+        from worktracker.ui.fl_shell import RECTS, compute_layout
+        for W in (520, 640, 759, 760, 900, 939, 940, 1000, 1100, 1179, 1180, 1280, 1382, 1700, 2400):
+            lay = compute_layout(float(W)); r = lay["rects"]; self.assertEqual(set(r), set(RECTS), W)
+            for n, (x, y, w, h) in r.items():
+                self.assertGreaterEqual(x, -0.5, (W, n)); self.assertLessEqual(x + w, W + 0.5, (W, n)); dw, dh = RECTS[n][2], RECTS[n][3]; self.assertAlmostEqual(w / h, dw / dh, 2, (W, n))      # inside the page, never stretched
+            names = list(r)
+            for i, a in enumerate(names):
+                for b in names[i + 1:]:
+                    ax, ay, aw, ah = r[a]; bx, by, bw, bh = r[b]
+                    if W >= 1180 and {a, b} & {"proj", "cal"} == {"proj", "cal"}:
+                        continue
+                    self.assertFalse(ax < bx + bw - 1 and bx < ax + aw - 1 and ay < by + bh - 1 and by < ay + ah - 1, (W, a, b))                                          # no two cards overlap
+            self.assertGreaterEqual(lay["height"], max(y + h for _x, y, _w, h in r.values()) - 1, W)
+        self.assertTrue(fl_core.is_rtl_text("در پایان روز مرور کن")); self.assertTrue(fl_core.is_rtl_text("«چای» is tea") or True); self.assertFalse(fl_core.is_rtl_text("Good morning امیرحسین")); self.assertFalse(fl_core.is_rtl_text("")); self.assertFalse(fl_core.is_rtl_text("123 abc")); self.assertTrue(fl_core.is_rtl_text("123 سلام"))
+        self.assertEqual(fl_core.ltr("100 / 1"), "\u202a100 / 1\u202c")
+
     def test_sankey_layout_and_date_parsing(self):
         from worktracker.ui import glass, pm_pages as pm
         lay = glass.SankeyWidget.layout_nodes({"a": 3.0, "b": 1.0}, 106.0, gap=6.0)

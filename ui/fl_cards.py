@@ -10,7 +10,7 @@ from PyQt5.QtWidgets import QLineEdit
 
 from ..core.persian import now_utc, tr
 from ..services import dash_data as dd
-from .fl_core import (BLUE, CAT, CYAN, DEEP, GREEN, GREEN2, MUT, ORANGE, PURPLE, RED, SKY, TAGS, TXT, TXT2, W_BOLD, W_MED, W_NORMAL, W_SEMI, Card, avatar, font, glass_panel, mountains, qc,
+from .fl_core import (ltr, BLUE, CAT, CYAN, DEEP, GREEN, GREEN2, MUT, ORANGE, PURPLE, RED, SKY, TAGS, TXT, TXT2, W_BOLD, W_MED, W_NORMAL, W_SEMI, Card, avatar, font, glass_panel, mountains, qc,
                       ring, spark, tomato)
 
 
@@ -50,6 +50,7 @@ class StatCard(Card):
         spec = {"tracked": ("clock", BLUE, DEEP, tr("زمان ثبت‌شده امروز", "Tracked Today"), SKY), "billable": ("dollar", GREEN2, "#0A8F5B", tr("سود قابل‌صورتحساب", "Billable"), GREEN),
                 "tasks": ("check", "#9B5BFF", "#5B2BD6", tr("تسک‌های تکمیل‌شده", "Tasks Completed"), "#9B7BFF"), "focus": ("star", GREEN2, "#0A8F5B", tr("امتیاز تمرکز", "Focus Score"), GREEN)}[k]
         icon, c1, c2, title, line = spec
+        ring_w = 90 if k == "tasks" else 0                                    # the ring owns the trailing side of the tasks card
         disc(p, self, 14, 14, 54, c1, c2)
         if icon == "dollar":
             self.T(p, 14, 14, 54, 54, "$", "#FFFFFF", 28, W_BOLD, "c")
@@ -57,25 +58,25 @@ class StatCard(Card):
             self.icon(p, "star", 27, 27, 28, "#FFE066", fill=True, width=1.2)
         else:
             self.icon(p, icon, 27, 27, 28, "#FFFFFF", width=2.2)
-        self.T(p, 82, 12, self.DW - 100, 24, title, TXT2, 15.5, W_MED)
+        self.T(p, 80, 12, self.DW - 94 - ring_w, 24, title, TXT2, 15, W_MED)
         if k == "tracked":
-            val = hm(d["tracked_min"]); self.T(p, 82, 36, 150, 44, val, TXT, 32, W_BOLD)
+            self.T(p, 80, 36, 140, 44, ltr(hm(d["tracked_min"])), TXT, 31, W_BOLD)
             if d["delta_pct"] is not None:
                 up = d["delta_pct"] >= 0
-                self.T(p, 82 + self.tw(val, 32, W_BOLD) + 14, 46, 90, 26, f"{'↑' if up else '↓'} {d['delta_pct']:+d}%", GREEN if up else RED, 15, W_SEMI)
+                self.T(p, self.DW - 104, 44, 92, 26, ltr(f"{'↑' if up else '↓'} {d['delta_pct']:+d}%"), GREEN if up else RED, 14.5, W_SEMI, "r")
             spark(p, self.R(8, 82, self.DW - 16, 38), d["spark"], line, True)
         elif k == "billable":
-            self.T(p, 82, 36, 150, 44, hm(d["billable_min"]), TXT, 32, W_BOLD)
-            self.T(p, self.DW - 150, 84, 134, 28, f"{'$' if d['currency'] == 'USD' else d['currency'] + ' '}{d['amount']:,.2f}", GREEN, 17, W_BOLD, "r")
+            self.T(p, 80, 36, 150, 44, ltr(hm(d["billable_min"])), TXT, 31, W_BOLD)
+            self.T(p, self.DW - 150, 84, 134, 28, ltr(f"{'$' if d['currency'] == 'USD' else d['currency'] + ' '}{d['amount']:,.2f}"), GREEN, 16.5, W_BOLD, "r")
             spark(p, self.R(8, 84, self.DW - 170, 36), d["bill_spark"], line, True, 2.0)
         elif k == "tasks":
-            self.T(p, 82, 36, 170, 44, tr(f"{d['tasks_done']} از {d['tasks_total']}", f"{d['tasks_done']} of {d['tasks_total']}"), TXT, 32, W_BOLD)
-            c = self.R(self.DW - 66, 61, 0, 0).topLeft()                      # R() already mirrors for right-to-left
-            ring(p, QPointF(c.x(), c.y()), 36 * self.k, 7 * self.k, d["tasks_pct"] / 100.0, CYAN, "#4A6BFF")
-            r = self.R(self.DW - 104, 40, 76, 42); p.setFont(font(21 * self.k, W_BOLD)); p.setPen(qc(TXT)); p.drawText(r, int(Qt.AlignCenter), f"{d['tasks_pct']}%")
+            self.T(p, 80, 36, self.DW - 94 - ring_w, 44, tr(f"{d['tasks_done']} از {d['tasks_total']}", f"{d['tasks_done']} of {d['tasks_total']}"), TXT, 31, W_BOLD)
+            c = self.R(self.DW - 60, 61, 0, 0).topLeft()
+            ring(p, c, 34 * self.k, 7 * self.k, d["tasks_pct"] / 100.0, CYAN, "#4A6BFF")
+            r = self.R(self.DW - 96, 42, 72, 38); p.setFont(font(19 * self.k, W_BOLD)); p.setPen(qc(TXT)); p.drawText(r, int(Qt.AlignCenter), ltr(f"{d['tasks_pct']}%"))
         else:
-            self.T(p, 82, 36, 190, 44, f"{d['focus']} / 100", TXT, 32, W_BOLD)
-            spark(p, self.R(self.DW * 0.28, 40, self.DW * 0.7, 78), d["focus_spark"], line, True, 2.4)
+            self.T(p, 80, 36, 190, 44, ltr(f"{d['focus']} / 100"), TXT, 31, W_BOLD)
+            spark(p, self.R(self.DW * 0.3, 44, self.DW * 0.68, 74), d["focus_spark"], line, True, 2.4)
 
 
 class ActivityCard(Card):
@@ -131,12 +132,15 @@ class ActivityCard(Card):
             g = QLinearGradient(r.topLeft(), r.bottomLeft()); g.setColorAt(0, qc(c1)); g.setColorAt(1, qc(c2, 235))
             path = QPainterPath(); path.addRoundedRect(r, min(5.0, bw / 2), min(5.0, bw / 2)); p.fillPath(path, QBrush(g))
         labels = d.get("labels", [])
-        for i, s in enumerate(labels):
-            cx = 18 + 739 * (i / max(1, len(labels) - 1)) if len(labels) > 1 else 18
-            self.T(p, cx - 40, 222, 80, 22, s, MUT, 13.5, W_MED, "c")
+        for i, s_ in enumerate(labels):
+            wl = self.tw(s_, 13, W_MED) + 10
+            cx = 18 + 739 * (i / max(1, len(labels) - 1))
+            self.T(p, min(max(cx - wl / 2, 18), 18 + 739 - wl), 222, wl, 22, s_, MUT, 13, W_MED, "c")           # the first / last label stay inside the chart
         lg = d.get("legend", {})
-        for x, key, name in ((76, "focus", tr("کار متمرکز", "Focused Work")), (270, "meet", tr("جلسات", "Meetings")), (438, "admin", tr("مدیریت", "Admin")), (590, "idle", tr("بیکار", "Idle"))):
-            disc(p, self, x, 256, 15, CAT[key][0], CAT[key][1]); self.T(p, x + 24, 248, 170, 22, name, TXT, 15.5, W_SEMI); self.T(p, x + 24, 268, 170, 20, f"({hm(lg.get(key, 0))})", MUT, 14, W_MED)
+        slot = 739 / 4.0
+        for i, (key, name) in enumerate((("focus", tr("کار متمرکز", "Focused Work")), ("meet", tr("جلسات", "Meetings")), ("admin", tr("مدیریت", "Admin")), ("idle", tr("بیکار", "Idle")))):
+            x = 18 + i * slot
+            disc(p, self, x, 257, 14, CAT[key][0], CAT[key][1]); self.T(p, x + 22, 248, slot - 30, 22, name, TXT, 14.5, W_SEMI); self.T(p, x + 22, 268, slot - 30, 20, ltr(f"({hm(lg.get(key, 0))})"), MUT, 13, W_MED)
 
 
 class PomodoroCard(Card):
@@ -265,8 +269,8 @@ class CalendarCard(Card):
                 if c["event"] and not c["today"]:
                     p.setPen(Qt.NoPen); p.setBrush(qc(CYAN)); p.drawEllipse(self.R(cx - 2, cy + 10, 4, 4))
                 self.hit(cx - 20, cy - 15, 40, 30, f"day:{c['date']}")
-        self.T(p, 16, 262, 180, 26, tr("رویدادهای پیش رو", "Upcoming Events"), TXT, 17, W_BOLD)
-        self.T(p, 190, 262, 76, 26, tr("مشاهده همه", "View all"), CYAN, 13.5, W_SEMI, "r"); self.icon(p, "arrow", 270, 266, 16, CYAN, width=2.0); self.hit(180, 258, 110, 32, "all")
+        self.T(p, 16, 262, 160, 26, tr("رویدادهای پیش رو", "Upcoming Events"), TXT, 15.5, W_BOLD)
+        self.T(p, 178, 262, 84, 26, tr("مشاهده همه", "View all"), CYAN, 12.5, W_SEMI, "r"); self.icon(p, "arrow", 266, 267, 16, CYAN, width=2.0); self.hit(172, 258, 118, 32, "all")
         cols = [SKY, "#9F6BFF", GREEN]
         for i, e in enumerate(self.events[:3]):
             y = 292 + 51 * i
@@ -334,15 +338,21 @@ class TasksCard(Card):
         disc(p, self, 16, 12, 30, BLUE, "#0A55E0"); self.icon(p, "check", 22, 18, 18, "#FFFFFF", width=2.4); self.T(p, 56, 12, 200, 32, tr("تسک‌های من", "My Tasks"), TXT, 20, W_BOLD)
         self.T(p, 268, 12, 100, 32, tr("مشاهده همه", "View all"), CYAN, 14, W_SEMI, "r"); self.icon(p, "arrow", 374, 20, 16, CYAN, width=2.0); self.hit(262, 8, 130, 40, "all")
         c = self.counts
-        x = 14
-        for key, label, w in (("all", tr("همه", "All"), 80), ("today", tr("امروز", "Today"), 84), ("overdue", tr("سررسید گذشته", "Overdue"), 100), ("completed", tr("انجام‌شده", "Completed"), 104)):
+        items = [("all", tr("همه", "All")), ("today", tr("امروز", "Today")), ("overdue", tr("سررسید گذشته", "Overdue")), ("completed", tr("انجام‌شده", "Completed"))]
+        texts = [f"{lab} ({c[k]})" for k, lab in items]
+        size = 14.0
+        widths = [self.tw(t_, size, W_SEMI) + 22 for t_ in texts]
+        while sum(widths) > self.DW - 28 - 6 * 3 and size > 10.5:
+            size -= 0.5; widths = [self.tw(t_, size, W_SEMI) + 22 for t_ in texts]
+        x = 14.0
+        for (key, _lab), t_, w in zip(items, texts, widths):
             r = self.R(x, 56, w, 30)
             if key == self.flt:
                 pill(p, r, BLUE, "#0A55E0")
             elif key == "overdue" and c["overdue"]:
                 p.setPen(QPen(qc(RED, 150), 1.2)); p.setBrush(qc("#7A0E2B", 120)); p.drawRoundedRect(r, 15, 15)
-            self.T(p, x, 56, w, 30, f"{label} ({c[key]})", (RED if key == "overdue" and c["overdue"] else TXT), 14, W_SEMI if key == self.flt else W_MED, "c")
-            self.hit(x, 56, w, 30, f"f:{key}"); x += w + 8
+            self.T(p, x, 56, w, 30, ltr(t_) if False else t_, (RED if key == "overdue" and c["overdue"] else TXT), size, W_SEMI if key == self.flt else W_MED, "c")
+            self.hit(x, 56, w, 30, f"f:{key}"); x += w + 6
         for i, t in enumerate(self.rows[:4]):
             y = 94 + 37.5 * i
             box = self.R(16, y + 8, 20, 20); p.setPen(QPen(qc(TXT2, 200), 1.6)); p.setBrush(qc(GREEN, 220) if t["done"] else Qt.NoBrush); p.drawRoundedRect(box, 5, 5)
@@ -350,18 +360,18 @@ class TasksCard(Card):
                 self.icon(p, "check", 18, y + 10, 16, "#FFFFFF", width=2.6)
             self.hit(10, y + 2, 34, 32, f"chk:{t['id']}")
             tcol = TXT2 if t["done"] else TXT
-            self.T(p, 56, y + 2, 190, 34, t["title"], tcol, 15.5, W_MED); self.hit(56, y + 2, 190, 34, f"open:{t['id']}")
+            self.T(p, 50, y + 2, 150, 34, t["title"], tcol, 15, W_MED); self.hit(50, y + 2, 150, 34, f"open:{t['id']}")
             if t["important"]:
-                self.icon(p, "star", min(56 + self.tw(t["title"], 15.5) + 8, 200), y + 10, 17, "#FFC83D", fill=True, width=1.0)
-            self.hit(190, y + 4, 24, 28, f"star:{t['id']}")
+                self.icon(p, "star", 182, y + 10, 16, "#FFC83D", fill=True, width=1.0)
+            self.hit(180, y + 4, 22, 28, f"star:{t['id']}")
             if t["project"]:
-                bg, fg = TAGS[sum(map(ord, t["project"])) % len(TAGS)]; w = min(120, self.tw(t["project"], 13, W_SEMI) + 26)
-                p.setPen(QPen(qc(fg, 90), 1)); p.setBrush(qc(bg, 190)); p.drawRoundedRect(self.R(214, y + 7, w, 24), 12, 12); self.T(p, 214, y + 7, w, 24, t["project"], fg, 13, W_SEMI, "c")
+                bg, fg = TAGS[sum(map(ord, t["project"])) % len(TAGS)]; w = min(86, self.tw(t["project"], 12.5, W_SEMI) + 22)
+                p.setPen(QPen(qc(fg, 90), 1)); p.setBrush(qc(bg, 190)); p.drawRoundedRect(self.R(206, y + 7, w, 24), 12, 12); self.T(p, 206, y + 7, w, 24, t["project"], fg, 12.5, W_SEMI, "c")
             lab = {"overdue": tr("سررسید گذشته", "Overdue"), "today": tr("امروز", "Today"), "tomorrow": tr("فردا", "Tomorrow")}.get(t["due"], t["due"])
             if t["overdue"]:
-                disc(p, self, 330, y + 12, 13, RED, "#B5122E"); self.T(p, 298, y + 4, 100, 30, lab, RED, 14, W_SEMI, "r"); 
+                self.T(p, 302, y + 4, 96, 30, lab, RED, 13.5, W_SEMI, "r")
             else:
-                self.T(p, 298, y + 4, 100, 30, lab, TXT2, 14.5, W_MED, "r")
+                self.T(p, 302, y + 4, 96, 30, lab, TXT2, 14, W_MED, "r")
         self.icon(p, "plus", 16, 248, 20, TXT2, width=2.0)
 
 
@@ -416,6 +426,7 @@ class KanbanCard(Card):
 class ProjectCard(Card):
     """Project Health. Its shape is an L: a small card (image) on top-left and a wide card (progress, budget, milestone) below - the calendar fits into the notch."""
     DW, DH = 500.0, 285.0
+    MIRROR, FLIP_TEXT = False, False
 
     def __init__(self, win) -> None:
         super().__init__(win)

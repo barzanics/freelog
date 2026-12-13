@@ -20,6 +20,23 @@ TAGS = [("#2A1FB8", "#BDB2FF"), ("#06B78A", "#FFFFFF"), ("#0A2FC4", "#A9C2FF"), 
 W_NORMAL, W_MED, W_SEMI, W_BOLD = 50, 57, 63, 75
 
 
+def is_rtl_text(s: str) -> bool:
+    """True when the first strong character is Persian / Arabic / Hebrew - such text must hug the right edge even in a left-to-right interface."""
+    import unicodedata
+    for ch in str(s):
+        b = unicodedata.bidirectional(ch)
+        if b in ("R", "AL"):
+            return True
+        if b == "L":
+            return False
+    return False
+
+
+def ltr(s: str) -> str:
+    """Keep numbers like ``100 / 1`` or ``-99%`` in their natural order inside right-to-left text."""
+    return "\u202a" + str(s) + "\u202c"
+
+
 def qc(h: str, a: int = 255) -> QColor:
     c = QColor(h)
     c.setAlpha(a)
@@ -190,6 +207,8 @@ def mountains(p: QPainter, r: QRectF, radius: float = 8) -> None:
 class Card(QWidget):
     """A custom-painted card. Subclasses set ``DW``/``DH`` (their size in the 1672x941 design) and implement ``draw``; all coordinates they use are design pixels."""
     DW, DH, TINT, RADIUS = 300.0, 120.0, "blue", 18.0
+    MIRROR = True            # mirror positions in right-to-left (a card whose SHAPE is asymmetric, like the L-shaped project card, turns this off)
+    FLIP_TEXT = True
 
     def __init__(self, win, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -219,14 +238,16 @@ class Card(QWidget):
 
     def R(self, x: float, y: float, w: float, h: float) -> QRectF:
         xx = x * self.kx
-        return QRectF((self.width() - xx - w * self.kx) if self.rtl else xx, y * self.ky, w * self.kx, h * self.ky)
+        return QRectF((self.width() - xx - w * self.kx) if (self.rtl and self.MIRROR) else xx, y * self.ky, w * self.kx, h * self.ky)
 
     def T(self, p: QPainter, x: float, y: float, w: float, h: float, s: str, color: str = TXT, size: float = 14, weight: int = W_MED, align: str = "l", alpha: int = 255) -> None:
         r = self.R(x, y, w, h)
         p.setFont(font(size * self.k, weight)); p.setPen(qc(color, alpha))
         a = {"l": Qt.AlignLeft, "r": Qt.AlignRight, "c": Qt.AlignHCenter}[align]
-        if self.rtl and align != "c":
+        if self.rtl and self.FLIP_TEXT and align != "c":
             a = Qt.AlignRight if align == "l" else Qt.AlignLeft
+        elif align == "l" and is_rtl_text(s):                              # Persian text in a left-to-right interface: right edge of its box
+            a = Qt.AlignRight
         s = QFontMetricsF(p.font()).elidedText(str(s), Qt.ElideRight, max(4.0, r.width()))
         p.drawText(r, int(a | Qt.AlignVCenter), s)
 

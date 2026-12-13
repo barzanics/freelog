@@ -219,9 +219,14 @@ class Header(_Pixel):
         sx = bell_x - 18 - (search_w if show_search else 46)
         text_w = max(60, sx - 18 - 108)
         if self.page == "dashboard":
-            self.T(p, 108, 10, text_w, 46, greeting(db) + " ☀", TXT, 27, W_BOLD)
+            gs = 27 if text_w > 430 else 23 if text_w > 300 else 19
+            self.T(p, 108, 10, text_w, 46, greeting(db) + " ☀", TXT, gs, W_BOLD)
             tip = self._tip_text()
-            self.icon(p, "star", 108, 62, 16, GOLD, fill=True, width=0.8); self.T(p, 130, 56, max(40, text_w - 22), 28, tip, MUT, 15, W_MED); self.hit(108, 56, text_w, 28, "tip")
+            if is_rtl_text(tip) and not self.rtl:                              # a Persian tip in an English interface: star at the right, text right-aligned beside it
+                self.icon(p, "star", 108 + text_w - 16, 62, 16, GOLD, fill=True, width=0.8); self.T(p, 108, 56, max(40, text_w - 24), 28, tip, MUT, 15, W_MED, "r")
+            else:
+                self.icon(p, "star", 108, 62, 16, GOLD, fill=True, width=0.8); self.T(p, 130, 56, max(40, text_w - 22), 28, tip, MUT, 15, W_MED)
+            self.hit(108, 56, text_w, 28, "tip")
         else:
             self.T(p, 108, 14, text_w, 46, S[self.page], TXT, 27, W_BOLD); self.T(p, 108, 58, text_w, 28, "FreeLog", MUT, 15, W_MED)
         if show_search:
@@ -288,30 +293,33 @@ class StatusStrip(_Pixel):
 
     def draw(self, p) -> None:
         w, W = self.win, self.width()
-        mode = "full" if W >= 1300 else "short" if W >= 960 else "icons"
         p.setPen(Qt.NoPen); p.setBrush(qc("#13E06A")); p.drawEllipse(self.R(20, 22, 14, 14))
-        left_w = 0
-        if W >= 760:
-            left_w = min(380, max(150, W // 4)); self.T(p, 44, 10, left_w, 38, tr("محلی", "Local") + " • " + last_backup_text(w), TXT2, 14, W_MED)
+        pill_w = 166 if W >= 1000 else (44 if W >= 700 else 0)
         auto_on = bool(w.db.get_setting("auto_config", {}).get("enabled", True)); shots_on = bool(w.db.get_setting("shots_enabled", True)); g_on = bool(getattr(w, "_gtasks_service", None))
         items = [("wave", tr("ردیابی خودکار", "Auto-tracking"), tr("ردیابی", "Auto"), tr("فعال", "Active") if auto_on else tr("خاموش", "Off"), auto_on, "auto"),
                  ("camera", tr("اسکرین‌شات", "Screenshots"), tr("تصویر", "Shots"), tr("روشن", "On") if shots_on else tr("خاموش", "Off"), shots_on, "shots"),
                  ("G", "Google Tasks", "Tasks", tr("متصل", "Connected") if g_on else tr("وصل نیست", "Not connected"), g_on, "gtasks")]
-        pill_w = 166 if W >= 1000 else (44 if W >= 700 else 0)
-        avail = W - 44 - left_w - 24 - (pill_w + 24 if pill_w else 12)
-        step = {"full": 262, "short": 170, "icons": 62}[mode]
-        x = 44 + left_w + max(12.0, (avail - step * 3) / 2)
-        for ic, long_l, short_l, state, on, key in items:
+        left_text = tr("محلی", "Local") + " • " + last_backup_text(w)
+        left_w = min(self.tw(left_text, 14, W_MED) + 10, 330) if W >= 900 else 0
+        if left_w:
+            self.T(p, 44, 10, left_w, 38, left_text, TXT2, 14, W_MED)
+        avail = W - 44 - left_w - ((pill_w + 28) if pill_w else 12) - 12
+
+        def need(mode: str):
+            return [40.0 if mode == "icons" else 38 + self.tw(f"{(it[1] if mode == 'full' else it[2])}: ", 14, W_MED) + self.tw(it[3], 14, W_BOLD) for it in items]
+        mode = next((m for m in ("full", "short") if sum(need(m)) + 24 * 2 <= avail), "icons")
+        widths = need(mode); gap = max(10.0, (avail - sum(widths)) / (len(widths) + 1)); x = 44 + left_w + 6 + gap
+        for (ic, long_l, short_l, state, on, key), wd in zip(items, widths):
             if ic == "G":
                 self.T(p, x, 10, 22, 38, "G", "#4C8DF6", 19, W_BOLD, "c")
             else:
                 self.icon(p, ic, x, 17, 24, SKY, width=1.9)
             if mode != "icons":
-                label = long_l if mode == "full" else short_l; tw = self.tw(f"{label}: ", 14, W_MED)
-                self.T(p, x + 30, 10, step - 40, 38, f"{label}: ", TXT2, 14, W_MED); self.T(p, x + 30 + tw, 10, step - 40 - tw, 38, state, GREEN if on else MUT, 14, W_BOLD)
+                label = (long_l if mode == "full" else short_l) + ": "; tw = self.tw(label, 14, W_MED)
+                self.T(p, x + 32, 10, tw + 4, 38, label, TXT2, 14, W_MED); self.T(p, x + 32 + tw, 10, wd - 32 - tw, 38, state, GREEN if on else MUT, 14, W_BOLD)
             else:
-                p.setPen(Qt.NoPen); p.setBrush(qc(GREEN if on else MUT)); p.drawEllipse(self.R(x + 27, 25, 8, 8))
-            self.hit(x, 8, step - 8, 42, key); x += step
+                p.setPen(Qt.NoPen); p.setBrush(qc(GREEN if on else MUT)); p.drawEllipse(self.R(x + 28, 25, 8, 8))
+            self.hit(x, 8, wd, 42, key); x += wd + gap
         if pill_w:
             px = W - pill_w - 20; r = self.R(px, 7, pill_w, 44); g = QLinearGradient(r.topLeft(), r.bottomRight()); g.setColorAt(0, qc("#2A74F0")); g.setColorAt(1, qc("#0A3BD6")); p.setPen(QPen(qc("#6FA8FF", 190), 1.4)); p.setBrush(QBrush(g)); p.drawRoundedRect(r, 22, 22)
             self.icon(p, "crown", px + (pill_w - 26) / 2 if pill_w < 100 else px + 14, 16, 26, GOLD, fill=True, width=1.0)
@@ -325,11 +333,38 @@ RECTS = {"s1": (0, 0, 302, 123), "s2": (318, 0, 300, 123), "s3": (634, 0, 379, 1
          "tasks": (0, 452, 407, 285), "kan": (420, 452, 448, 285), "proj": (882, 452, 500, 285)}
 
 
+def compute_layout(W: float) -> Dict[str, Any]:
+    """Where every dashboard card goes for a page ``W`` pixels wide -> {'rects': {name: (x, y, w, h)}, 'height': total}. Every card keeps its own proportions (one scale per row), so nothing is ever stretched
+    or clipped: wide windows use the designed arrangement, narrower ones flow into rows (2 columns, then 1), taller than the window - the page scrolls vertically, never sideways."""
+    if W >= 1180:
+        s = max(0.85, min(W / 1382.0, 1.6)); ox = max(0.0, (W - 1382.0 * s) / 2)
+        return {"rects": {n: (ox + x * s, y * s, w * s, h * s) for n, (x, y, w, h) in RECTS.items()}, "height": 737.0 * s}
+    dims = {n: (r[2], r[3]) for n, r in RECTS.items()}
+    if W < 760:
+        rows = [[n] for n in ("s1", "s2", "s3", "s4", "act", "pomo", "cal", "tasks", "kan", "proj")]
+    elif W < 940:
+        rows = [["s1", "s2"], ["s3", "s4"], ["act"], ["pomo", "cal"], ["tasks"], ["kan"], ["proj"]]
+    else:
+        rows = [["s1", "s2"], ["s3", "s4"], ["act"], ["pomo", "cal"], ["tasks", "kan"], ["proj"]]
+    gap, margin = 16.0, 6.0
+    avail = max(300.0, W - 2 * margin)
+    rects, y = {}, margin
+    for row in rows:
+        sc = min((avail - gap * (len(row) - 1)) / sum(dims[n][0] for n in row), 1.3)
+        total_w = sum(dims[n][0] * sc for n in row) + gap * (len(row) - 1)
+        x = margin + (avail - total_w) / 2
+        for n in row:
+            w, h = dims[n][0] * sc, dims[n][1] * sc
+            rects[n] = (x, y, w, h); x += w + gap
+        y += max(dims[n][1] * sc for n in row) + gap
+    return {"rects": rects, "height": y}
+
+
 class DashboardPage(QWidget):
     def __init__(self, win) -> None:
         super().__init__()
         self.win = win
-        self.setMinimumSize(1090, 580)
+        self.setMinimumSize(520, 580)
         go = win.goto
         self.s1, self.s2 = StatCard(win, "tracked", 302, "blue", lambda: go("reports")), StatCard(win, "billable", 300, "dark", lambda: go("billing"))
         self.s3, self.s4 = StatCard(win, "tasks", 379, "purple", lambda: go("tasks")), StatCard(win, "focus", 354, "green", lambda: go("analytics"))
@@ -341,11 +376,12 @@ class DashboardPage(QWidget):
         self.cal.raise_()
 
     def resizeEvent(self, e) -> None:  # noqa: N802
-        """One scale for everything (the design's proportions are kept exactly); extra width is shared equally on both sides, extra height stays below."""
-        s = max(0.78, min(self.width() / 1382.0, self.height() / 737.0, 1.6))
-        ox = max(0.0, (self.width() - 1382.0 * s) / 2)
-        for name, (x, y, w, h) in RECTS.items():
-            getattr(self, name).setGeometry(int(ox + x * s), int(y * s), int(w * s), int(h * s))
+        lay = compute_layout(float(self.width()))
+        for name, (x, y, w, h) in lay["rects"].items():
+            getattr(self, name).setGeometry(int(x), int(y), int(w), int(h))
+        want = int(lay["height"]) + 8
+        if self.minimumHeight() != want:
+            self.setMinimumHeight(want)                                       # the scroll area scrolls vertically when the cards need more room
         super().resizeEvent(e)
 
     def _span(self, span: str) -> None:
@@ -467,12 +503,13 @@ def install_shell(win) -> None:
     win.status = StatusStrip(win); outer.addWidget(win.status)
     # widgets other parts of the app still talk to (kept alive, hidden unless useful)
     from .glass import GlassButton
-    win.hd_title = QLabel(win.header); win.hd_title.hide()
-    win.tip_btn = QPushButton(win.header); win.tip_btn.hide()
+    win._legacy = QWidget(win.root); win._legacy.hide()                          # the old header widgets (tip button ...) stay alive for the old code but can never show on screen
+    win.hd_title = QLabel(win._legacy); win.hd_title.hide()
+    win.tip_btn = QPushButton(win._legacy); win.tip_btn.hide()
     win.hd_timer = QPushButton(win.header); win.hd_timer.setCursor(Qt.PointingHandCursor); win.hd_timer.clicked.connect(win.toggle_timer); win.hd_timer.hide()
     win.hd_timer.setStyleSheet("QPushButton{background:rgba(30,100,255,90);border:1px solid #3C7DFF;border-radius:23px;color:#FFFFFF;font-weight:600;padding:0 16px;}QPushButton:hover{background:rgba(30,100,255,140);}")
-    win.snd_btn = GlassButton("", win.theme, icon="sound"); win.snd_btn.setParent(win.header); win.snd_btn.clicked.connect(win.toggle_sound); win.snd_btn.hide()
-    win.new_btn = GlassButton(S["new_task"], win.theme, primary=True, icon="plus"); win.new_btn.setParent(win.header); win.new_btn.clicked.connect(win.new_task); win.new_btn.hide()
+    win.snd_btn = GlassButton("", win.theme, icon="sound"); win.snd_btn.setParent(win._legacy); win.snd_btn.clicked.connect(win.toggle_sound); win.snd_btn.hide()
+    win.new_btn = GlassButton(S["new_task"], win.theme, primary=True, icon="plus"); win.new_btn.setParent(win._legacy); win.new_btn.clicked.connect(win.new_task); win.new_btn.hide()
     if not win.db.get_setting("native_titlebar", False):
         win.setWindowFlags(win.windowFlags() | Qt.FramelessWindowHint)
         win._edges = EdgeResizer(win)
