@@ -205,7 +205,7 @@ class CalendarPopup(QFrame):
     def __init__(self, start: Optional[dt.date] = None, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent, Qt.Popup)
         self.setObjectName("calpop")
-        self.setStyleSheet("#calpop{background:#15152b;border:1px solid rgba(255,255,255,60);border-radius:16px;} QPushButton{color:#fff;} QLabel{color:#fff;background:transparent;}")
+        self.setStyleSheet("#calpop{background:#12183a;border:1px solid rgba(255,255,255,70);border-radius:20px;} QLabel{color:#fff;background:transparent;}"); self.setMinimumWidth(7 * 42 + 6 * 5 + 28)
         today = to_tehran(dt.datetime.now(UTC)).date()
         self.sel, self.today = start, today
         self.y, self.m = views.today_ym(start or today)
@@ -225,17 +225,23 @@ class CalendarPopup(QFrame):
         nxt = chip_button("‹" if rtl else "›"); prv = chip_button("›" if rtl else "‹"); nxt.clicked.connect(lambda: self._shift(1)); prv.clicked.connect(lambda: self._shift(-1))
         title = QLabel(to_fa_digits(str(lay["title"]))); title.setAlignment(Qt.AlignCenter); title.setStyleSheet("color:#fff;font-weight:700;background:transparent;")
         head.addWidget(prv); head.addWidget(title, 1); head.addWidget(nxt); self.box.addLayout(head)
-        grid = QGridLayout(); grid.setSpacing(4)
+        grid = QGridLayout(); grid.setSpacing(5)
         for c, w in enumerate(_persian.weekday_names(short=True)):
-            l = QLabel(w); l.setAlignment(Qt.AlignCenter); l.setStyleSheet("color:#9a9ac0;background:transparent;"); grid.addWidget(l, 0, c)
+            l = QLabel(w); l.setAlignment(Qt.AlignCenter); l.setStyleSheet("color:#9aa8d8;background:transparent;font-size:13px;font-weight:700;"); grid.addWidget(l, 0, c)
         for r, week in enumerate(lay["weeks"], 1):
             for c, date in enumerate(week):
                 if date is None:
                     continue
                 label = to_fa_digits(str(date.day) if _persian.is_gregorian() else str(date_to_jalali(date)[2]))
-                b = chip_button(label, True); b.setFixedSize(34, 30); b.setChecked(date == self.sel)
-                if date == self.today and date != self.sel:
-                    b.setStyleSheet("border:1px solid #7DCFFF;")
+                b = QPushButton(label); b.setFixedSize(42, 40); b.setCursor(Qt.PointingHandCursor)
+                weekend = (date.weekday() == 4) if not _persian.is_gregorian() else date.weekday() >= 5
+                base = "padding:0;border-radius:12px;font-size:15px;font-weight:600;"
+                if date == self.sel:
+                    b.setStyleSheet("QPushButton{background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #4DA3FF,stop:1 #1E6BFF);color:#FFFFFF;border:none;font-weight:800;" + base + "}")
+                elif date == self.today:
+                    b.setStyleSheet("QPushButton{background:rgba(125,207,255,0.14);color:#BFE6FF;border:2px solid #7DCFFF;" + base + "}QPushButton:hover{background:rgba(60,141,255,0.40);}")
+                else:
+                    b.setStyleSheet(f"QPushButton{{background:rgba(255,255,255,0.06);color:{'#FF8A9B' if weekend else '#EAF0FF'};border:1px solid rgba(255,255,255,0.07);{base}}}QPushButton:hover{{background:rgba(60,141,255,0.38);color:#FFFFFF;}}")
                 b.clicked.connect(lambda _c=False, x=date: self._pick(x)); grid.addWidget(b, r, c)
         self.box.addLayout(grid)
         foot = QHBoxLayout(); t = chip_button(tr("امروز", "Today")); t.clicked.connect(lambda: self._pick(self.today)); cl = chip_button(tr("پاک", "Clear")); cl.clicked.connect(lambda: self._pick(None))

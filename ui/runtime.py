@@ -156,6 +156,10 @@ class Runtime:
             except Exception:  # noqa: BLE001 - reminders must never break tracking
                 log.exception("event reminders failed")
         if self._flush_n % 12 == 0:                                 # about once a minute
+            try:
+                self.notify_tick()
+            except Exception:  # noqa: BLE001 - alerts must never break tracking
+                log.exception("notification tick failed")
             self.ledger.flush()
 
     state, state_reason = IDLE, "idle"
@@ -347,6 +351,24 @@ class Runtime:
             shown += 1
         if items:
             ce_svc.mark_fired(self.db, [i for i in items if "#snooze" not in i["key"]])
+        return shown
+
+    def notify_tick(self, now=None) -> int:
+        """Deliver alerts built from the real state (quiet hours and mute respected), update the bell, and keep the tech-news cache fresh in the background."""
+        from ..services import news, notify_center as nc
+        from . import news_ui, notify_ui
+        now = now or now_utc()
+        shown = 0
+        for n in nc.deliver(self.db, now):
+            if self.win.tray:
+                self.win.tray.showMessage(n["title"], n["text"])
+            if self.win.theme.fx is not None and n["severity"] in ("critical", "high"):
+                self.win.theme.fx.play("warn")
+            shown += 1
+        notify_ui.update_bell(self.win)
+        news_ui.poll_refresh(self.win)
+        if news.due_for_refresh(self.db, 3, now) and self.db.get_setting("news_enabled", True):
+            news_ui.start_refresh(self.win)
         return shown
 
     def morning_check(self) -> None:

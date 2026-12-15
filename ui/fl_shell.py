@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from PyQt5.QtCore import QEvent, QObject, QPointF, QRectF, Qt
 from PyQt5.QtGui import QBrush, QLinearGradient, QPainterPath, QPen, QPixmap
+from PyQt5.QtCore import QEvent, QObject
 from PyQt5.QtWidgets import QApplication, QHBoxLayout, QInputDialog, QLabel, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
 from ..core.persian import format_jalali, is_gregorian, now_utc, to_tehran, tr
@@ -22,11 +23,11 @@ from .fl_core import BLUE, CYAN, DEEP, GOLD, GREEN, MUT, RED, SKY, TXT, TXT2, W_
 from .strings import S
 
 log = logging.getLogger("worktracker.fl_shell")
-PRIMARY = [("dashboard", "home", "داشبورد", "Dashboard", "dashboard"), ("tasks", "tasks", "تسک‌ها", "Tasks", "tasks"), ("projects", "folder", "پروژه‌ها", "Projects", "projects"),
+PRIMARY = [("dashboard", "home", "داشبورد", "Dashboard", "dashboard"), ("tasks", "tasks", "تسک‌ها", "Tasks", "triage"), ("projects", "folder", "پروژه‌ها", "Projects", "radar"),
            ("calendar", "calendar", "تقویم", "Calendar", "calendar"), ("time_reports", "pie", "گزارش‌های زمان", "Time Reports", "reports"), ("clients", "users", "کلاینت‌ها", "Clients", "billing"),
            ("insights", "chart", "بینش‌ها", "Insights", "analytics"), ("settings", "gear", "تنظیمات", "Settings", "settings"), ("about", "info", "درباره", "About", "about")]
-GROUPS = {"dashboard": ["dashboard"], "tasks": ["tasks", "today", "lists", "board", "catchup", "matrix", "planner"], "projects": ["projects", "pm"], "calendar": ["calendar"],
-          "time_reports": ["reports", "entries", "screenshots", "client_reports"], "clients": ["billing", "team"], "insights": ["analytics", "habits", "goals", "routines"], "settings": ["settings", "vault", "tools"], "about": ["about"]}
+GROUPS = {"dashboard": ["dashboard", "notifications"], "tasks": ["triage", "tasks", "today", "lists", "board", "catchup", "matrix", "planner"], "projects": ["radar", "projects", "pm"], "calendar": ["calendar"],
+          "time_reports": ["reports", "entries", "screenshots", "client_reports"], "clients": ["billing", "team"], "insights": ["analytics", "news", "habits", "goals", "routines"], "settings": ["settings", "vault", "tools"], "about": ["about"]}
 
 
 def group_of(page_key: str) -> str:
@@ -66,6 +67,18 @@ def last_backup_text(win) -> str:
 
 
 # ----------------------------------------------------------------------------- sidebar
+class PopupPolisher(QObject):
+    """Drop-down lists of combo boxes are separate top-level windows: make them translucent and frameless so the rounded glass style shows instead of a black square."""
+
+    def eventFilter(self, obj, ev) -> bool:  # noqa: N802
+        try:
+            if ev.type() == QEvent.Polish and obj.inherits("QComboBoxPrivateContainer"):
+                obj.setWindowFlags(obj.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint); obj.setAttribute(Qt.WA_TranslucentBackground, True)
+        except Exception:  # noqa: BLE001 - cosmetic only
+            pass
+        return False
+
+
 class _Pixel(Card):
     """Shell parts are laid out in real pixels (never stretched), so circles stay circles at every window size."""
     @property
@@ -164,7 +177,7 @@ class Header(_Pixel):
         w = self.win
         if key == "tip":
             w.tip_offset = getattr(w, "tip_offset", 0) + 1; self._tip_text(True); self.update(); return
-        {"avatar": lambda: __import__("worktracker.ui.profile_ui", fromlist=["x"]).ProfileDialog(w).exec_(), "search": w.open_palette, "bell": lambda: w.goto("catchup"), "settings": lambda: w.goto("settings"),
+        {"avatar": lambda: __import__("worktracker.ui.profile_ui", fromlist=["x"]).ProfileDialog(w).exec_(), "search": w.open_palette, "bell": lambda: w.goto("notifications"), "settings": lambda: w.goto("settings"),
          "min": w.showMinimized, "max": lambda: w.showNormal() if w.isMaximized() else w.showMaximized(), "close": w.close, "moon": self.toggle_theme}[key]()
 
     def toggle_theme(self) -> None:
@@ -490,6 +503,7 @@ def install_shell(win) -> None:
     app = QApplication.instance()
     if app is not None:
         app.setLayoutDirection(d)
+        win._polisher = PopupPolisher(win); app.installEventFilter(win._polisher)
     outer = QVBoxLayout(win.root); outer.setContentsMargins(0, 0, 0, 0); outer.setSpacing(0)
     body = QHBoxLayout(); body.setContentsMargins(10, 10, 14, 8); body.setSpacing(14)
     win.sidebar = win.side = Sidebar(win)

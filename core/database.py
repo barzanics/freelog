@@ -220,6 +220,17 @@ MIGRATIONS: List[str] = [
     CREATE INDEX idx_attachments_owner ON attachments(owner_id, added_at);
     CREATE INDEX idx_attachments_sha ON attachments(sha256);
     """,
+    # v12: notification centre (history, snooze, escalation) and the tech-news feed
+    """
+    CREATE TABLE notifications (id TEXT PRIMARY KEY, key TEXT NOT NULL, kind TEXT DEFAULT '', severity TEXT DEFAULT 'info', title TEXT DEFAULT '', text TEXT DEFAULT '', project_id TEXT, entry_id TEXT,
+        action TEXT DEFAULT '', created_at TEXT, shown_at TEXT, read_at TEXT, snoozed_until TEXT, dismissed_at TEXT, repeat_count INTEGER DEFAULT 0);
+    CREATE INDEX idx_notif_key ON notifications(key, created_at);
+    CREATE TABLE news_sources (id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL UNIQUE, lang TEXT DEFAULT 'en', enabled INTEGER DEFAULT 1, last_ok TEXT, last_error TEXT DEFAULT '');
+    CREATE TABLE news_items (id TEXT PRIMARY KEY, source_id TEXT REFERENCES news_sources(id) ON DELETE CASCADE, guid TEXT NOT NULL, title TEXT NOT NULL, link TEXT DEFAULT '', summary TEXT DEFAULT '',
+        published TEXT, fetched TEXT, read INTEGER DEFAULT 0, bookmarked INTEGER DEFAULT 0);
+    CREATE UNIQUE INDEX idx_news_guid ON news_items(source_id, guid);
+    CREATE INDEX idx_news_pub ON news_items(published);
+    """,
 ]
 
 _TABLES: Dict[type, str] = {Project: "projects", Client: "clients", TimeEntry: "entries", Invoice: "invoices",

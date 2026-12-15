@@ -47,6 +47,11 @@ QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {mut}; backg
 QComboBox::drop-down {{ border: none; width: 30px; subcontrol-origin: padding; subcontrol-position: center right; }}
 QComboBox::down-arrow {{ image: {down}; width: 14px; height: 14px; }}
 QComboBox QAbstractItemView {{ background: {pop}; color: {txt}; border: 1px solid {line}; border-radius: 12px; padding: 6px; selection-background-color: {a0}; selection-color: #FFFFFF; outline: 0; }}
+QComboBoxPrivateContainer {{ background: transparent; border: none; }}
+QComboBox QAbstractItemView {{ outline: 0; padding: 6px; border-radius: 14px; }}
+QComboBox QAbstractItemView::item {{ min-height: 30px; padding: 4px 12px; border-radius: 9px; margin: 1px 2px; }}
+QComboBox QAbstractItemView::item:hover {{ background: rgba(60,141,255,90); }}
+QComboBox QAbstractItemView::item:selected {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #4DA3FF,stop:1 #1E6BFF); color: #FFFFFF; }}
 QSpinBox::up-button, QDoubleSpinBox::up-button {{ subcontrol-origin: border; subcontrol-position: top right; width: 22px; border: none; background: transparent; }}
 QSpinBox::down-button, QDoubleSpinBox::down-button {{ subcontrol-origin: border; subcontrol-position: bottom right; width: 22px; border: none; background: transparent; }}
 QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{ image: {up}; width: 10px; height: 10px; }}

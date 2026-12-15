@@ -712,5 +712,9 @@ EN = {
     "cl_silence": 'Silence alert after (days)',
     "about": 'About',
     "vault": 'Passwords',
+    "triage": 'Task Triage',
+    "radar": 'Project Radar',
+    "notifications": 'Notifications',
+    "news": 'Tech News',
     "palette": "Command…", "need_title": "Enter a title",
 }

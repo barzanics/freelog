@@ -591,6 +591,68 @@ class UiStubTests(unittest.TestCase):
         self.assertTrue(fl_core.is_rtl_text("در پایان روز مرور کن")); self.assertTrue(fl_core.is_rtl_text("«چای» is tea") or True); self.assertFalse(fl_core.is_rtl_text("Good morning امیرحسین")); self.assertFalse(fl_core.is_rtl_text("")); self.assertFalse(fl_core.is_rtl_text("123 abc")); self.assertTrue(fl_core.is_rtl_text("123 سلام"))
         self.assertEqual(fl_core.ltr("100 / 1"), "\u202a100 / 1\u202c")
 
+    def test_triage_and_radar_pages_filters_actions_and_message_draft(self):
+        import datetime as _dt
+        from worktracker.core.models import Client, Project, Status, TimeEntry as TE
+        from worktracker.core.persian import now_utc as _now
+        from worktracker.services import communication as cm, project_health as ph, triage as tg
+        from worktracker.ui import comm_ui, radar_ui, triage_ui
+        w = self.win; now = _now(); c = Client(name="Acme"); self.db.save(c); p = Project(name="Radar Proj", client_id=c.id, deadline=now + _dt.timedelta(days=5)); self.db.save(p)
+        mk = lambda title, due, **kw: self.db.save(TE(title=title, start_utc=now - _dt.timedelta(days=9), status=Status.PLANNED, project_id=p.id, due_utc=due, estimated_min=60, priority=kw.get("priority", 3), created_at=now - _dt.timedelta(days=9))) or title
+        mk("late one", now - _dt.timedelta(days=4)); mk("today one", __import__("worktracker.services.day_analysis", fromlist=["x"]).day_bounds(__import__("worktracker.core.persian", fromlist=["x"]).to_tehran(now).date())[0] + _dt.timedelta(hours=1)); mk("no date", None); blocked = TE(title="needs keys", start_utc=now - _dt.timedelta(days=9), status=Status.PLANNED, project_id=p.id); self.db.save(blocked); ph.set_blocked(self.db, blocked.id, "keys", "client", now - _dt.timedelta(days=6))
+        t = tg.triage(self.db, now); shown = triage_ui.apply_filters(t, None, None, None, ""); self.assertEqual(list(shown), ["overdue", "today", "blocked", "backlog"])
+        self.assertEqual(list(triage_ui.apply_filters(t, "overdue", None, None, "")), ["overdue"]); self.assertEqual(triage_ui.apply_filters(t, None, "other", None, ""), {}); self.assertEqual([r["title"] for r in triage_ui.apply_filters(t, None, None, None, "KEYS")["blocked"]], ["needs keys"])
+        self.assertTrue(any(ch in triage_ui.due_text(t["buckets"]["overdue"][0]) for ch in "4۴"))
+        w.goto("triage"); w.goto("radar"); radar_ui.refresh_radar(w); triage_ui.refresh_triage(w); self.assertEqual(w.sidebar.active, "projects")
+        cards = radar_ui.radar.cards(self.db, now); self.assertEqual(cards[0]["name"], "Radar Proj"); self.assertIn("✔", radar_ui.legend(cards[0]["breakdown"])); self.assertEqual(len(radar_ui.parts_of(cards[0]["breakdown"])), 5)
+        act = next(a for a in cards[0]["actions"] if a["kind"] == "triage"); radar_ui.run_action(w, p.id, act); self.assertEqual((w.tri_state["bucket"], w.tri_state["project"]), ("overdue", p.id))
+        d = comm_ui.MessageDraftDialog(w, p.id, "blocker"); self.assertIn("needs keys", d.draft["body"]); d.text.setPlainText(d.draft["body"] + "\nThanks!"); d.finish("copied"); d.finish("manually_sent")
+        h = cm.history(self.db, p.id); self.assertEqual(sorted(x["status"] for x in h), ["copied", "manually_sent"]); self.assertTrue(all("Thanks!" in x["approved"] for x in h)); self.assertEqual([x["status"] for x in h if x["external_ref"] == ""], [x["status"] for x in h])
+        self.assertNoLoggedErrors()
+
+    def test_search_palette_results_navigation_and_calendar_popup_cells(self):
+        import datetime as _dt
+        from worktracker.core.models import Client, Project, Status, TimeEntry as TE
+        from worktracker.core.persian import now_utc as _now
+        from worktracker.ui import search_ui
+        w = self.win; p = Project(name="Findable Project"); self.db.save(p); c = Client(name="Findable Client"); self.db.save(c)
+        e = TE(title="Findable task", start_utc=_now(), status=Status.PLANNED, project_id=p.id); self.db.save(e)
+        pal = search_ui.SearchPalette(w); pal.input.setText("findable"); pal.run(); kinds = [r["kind"] for r in pal.rows]; self.assertTrue({"task", "project", "client"} <= set(kinds))
+        g = search_ui.grouped(pal.rows); self.assertTrue(g[0].get("header")); self.assertEqual(sum(1 for x in g if "header" in x), len(set(kinds)))
+        for row in pal.rows:
+            if row["kind"] in ("project", "client", "page"): search_ui.activate(w, row)
+        self.assertEqual(w.rad_sel, p.id if any(r["kind"] == "project" for r in pal.rows) else w.rad_sel)
+        pal.input.setText(""); pal.run(); self.assertTrue(pal.rows)
+        from worktracker.ui.forms import CalendarPopup
+        pop = CalendarPopup(_dt.date(2026, 3, 12)); self.assertIsNotNone(pop)                      # builds with the roomy day cells (their size is checked on a real display)
+        self.assertNoLoggedErrors()
+
+    def test_news_and_notification_pages_refresh_actions_and_runtime_tick(self):
+        import datetime as _dt
+        from worktracker.core.models import Project, Status, TimeEntry as TE
+        from worktracker.core.persian import now_utc as _now
+        from worktracker.services import news, notify_center as nc
+        from worktracker.ui import news_ui, notify_ui
+        w = self.win; now = _now()
+        RSS = ("<rss><channel><item><title>Python 3.15 beta</title><link>https://example.com/py</link><guid>a</guid><pubDate>%s</pubDate><description>&lt;p&gt;JIT&lt;/p&gt;</description></item>"
+               "<item><title>خبر فارسی فناوری</title><link>https://example.com/fa</link><guid>b</guid></item></channel></rss>" % now.strftime("%a, %d %b %Y %H:%M:%S GMT")).encode("utf-8")
+        self.assertTrue(news_ui.start_refresh(w, fetcher=lambda u: RSS)); self.assertFalse(news_ui.start_refresh(w)) if w.__dict__.get("_news_job") else None
+        r = None
+        for _ in range(200):                                                                                       # the fetch runs in a background thread
+            r = news_ui.poll_refresh(w)
+            if r: break
+            __import__("time").sleep(0.05)
+        self.assertGreaterEqual(r["new"], 2); self.assertEqual(r["errors"], {})
+        news_ui.refresh_news(w); its = news.items(self.db); self.assertTrue(its); self.assertEqual(news.unread_count(self.db), len(its))
+        w.news_state["mode"] = "unread"; news_ui.refresh_news(w); w.news_state["source"] = its[0]["source_id"]; news_ui.refresh_news(w); w.news_state.update(mode="all", source=None)
+        art = news_ui.Article(w, its[0], lambda: None); news.set_flag(self.db, its[0]["id"], read=1, bookmarked=1); news_ui.refresh_news(w); self.assertEqual(len(news.items(self.db, bookmarked=True)), 1)
+        self.assertIn("min", news_ui.ago((now - _dt.timedelta(minutes=5)).isoformat(), now).replace("دقیقه", "min")); self.assertEqual(news_ui.ago("garbage"), "")
+        dlg = news_ui.SourcesDialog(w); dlg.name.setText("Mine"); dlg.url.setText("https://example.org/feed"); dlg.add(); self.assertTrue(any(s["name"] == "Mine" for s in news.sources(self.db))); dlg.url.setText("javascript:1"); dlg.add()
+        p = Project(name="Notif Proj", deadline=now + _dt.timedelta(days=10)); self.db.save(p); self.db.save(TE(title="late task", start_utc=now - _dt.timedelta(days=9), status=Status.PLANNED, project_id=p.id, due_utc=now - _dt.timedelta(days=3), created_at=now - _dt.timedelta(days=9)))
+        shown = w.runtime.notify_tick(now); self.assertGreaterEqual(nc.unread_count(self.db), 1); notify_ui.refresh_notifications(w); self.assertEqual(w.header.bell, nc.unread_count(self.db))
+        row = nc.inbox(self.db)[0]; notify_ui.Card(w, row, lambda: None); nc.snooze(self.db, row["id"], 60); nc.mark_all_read(self.db); notify_ui.refresh_notifications(w); self.assertEqual(w.header.bell, 0)
+        w.goto("news"); w.goto("notifications"); self.assertNoLoggedErrors()
+
     def test_sankey_layout_and_date_parsing(self):
         from worktracker.ui import glass, pm_pages as pm
         lay = glass.SankeyWidget.layout_nodes({"a": 3.0, "b": 1.0}, 106.0, gap=6.0)

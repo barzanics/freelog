@@ -254,7 +254,12 @@ class TaskDialog(PopDialog):
         s2 = Section(S["sec_status"]); s2.add(S["priority"], self.priority); s2.add(S["status"], self.column); s2.add(S["tags"], self.tags)
         s2.pair(S["assignee"], self.assignee, "", QWidget())
         s3 = Section(S["sec_look"]); s3.add(S["color"], self.color); s3.add(S["icon"], self.icon_pick)
-        page1 = self.scroll_page(s1, s2, s3)
+        from .attach_ui import AttachBar, ChecklistAttachDialog
+        self.attach_bar = AttachBar(self.win, "task", entry.id if entry else None)
+        d5 = Section(tr("پیوست‌ها (تصویر، صدا، ویدیو، هر فایل)", "Attachments (images, voice, video, any file)")); d5.add("", self.attach_bar)
+        if entry is not None:
+            clb = GlassButton("📎 " + tr("پیوست آیتم‌های چک‌لیست و زیرتسک‌ها…", "Check-list item & sub-task attachments…"), self.theme); clb.clicked.connect(lambda: ChecklistAttachDialog(self.win, entry).exec_()); d5.add("", clb)
+        page1 = self.scroll_page(s1, s2, s3, d5)                           # attachments are on the FIRST tab: paste / drop / choose right where you write the task
 
         # ---- tab 2: time
         quick_host = QWidget(); qf = FlowLayout(quick_host)
@@ -288,12 +293,7 @@ class TaskDialog(PopDialog):
         pr = QWidget(); prl = QHBoxLayout(pr); prl.setContentsMargins(0, 0, 0, 0); prl.addWidget(self.progress, 1); prl.addWidget(self.progress_lbl)
         d3 = Section(S["progress_deps"]); d3.add(S["progress"], pr); d3.add(S["depends_on"], self.deps_filter); d3.add("", self.deps)
         d4 = Section(S["notes_files"]); d4.add(S["notes"], self.notes); fr = QWidget(); frl = QHBoxLayout(fr); frl.setContentsMargins(0, 0, 0, 0); frl.addWidget(self.attach, 1); col = QVBoxLayout(); col.addWidget(ab); col.addWidget(rb); frl.addLayout(col); d4.add(S["attachments"], fr)
-        from .attach_ui import AttachBar, ChecklistAttachDialog
-        self.attach_bar = AttachBar(self.win, "task", entry.id if entry else None)
-        d5 = Section(tr("پیوست‌ها (تصویر، صدا، ویدیو، هر فایل)", "Attachments (images, voice, video, any file)")); d5.add("", self.attach_bar)
-        if entry is not None:
-            clb = GlassButton("📎 " + tr("پیوست آیتم‌های چک‌لیست و زیرتسک‌ها…", "Check-list item & sub-task attachments…"), self.theme); clb.clicked.connect(lambda: ChecklistAttachDialog(self.win, entry).exec_()); d5.add("", clb)
-        page3 = self.scroll_page(d1, d2, d3, d5, d4)
+        page3 = self.scroll_page(d1, d2, d3, d4)
         self.setAcceptDrops(True); self.title.installEventFilter(self)
         qa = GlassButton("📎", self.theme); qa.setToolTip(tr("پیوست (تصویر، صدا، فایل)", "Attach images, voice, files")); qa.clicked.connect(self._quick_attach); self.footer.insertWidget(0, qa)
 
