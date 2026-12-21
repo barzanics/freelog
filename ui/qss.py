@@ -93,4 +93,36 @@ QPushButton[ghost="true"] {{ background: transparent; border: none; color: {mut}
 QPushButton[ghost="true"]:hover {{ background: {hov}; color: {txt}; }}
 QFrame[card="true"] {{ background: {fill_l}; border: 1px solid {line}; border-radius: 16px; }}
 QTextBrowser {{ background: transparent; border: none; color: {txt}; }}
+QFrame[card="true"] {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {fill}, stop:1 {fill_l}); border: 1px solid {line}; border-radius: 20px; }}
+QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox, QTimeEdit, QDateEdit {{ border-radius: 14px; }}
+QListWidget::item:selected, QTreeWidget::item:selected, QListView::item:selected, QTableView::item:selected {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {a0}, stop:1 {a1}); color: #FFFFFF; }}
+QTableView {{ alternate-background-color: {fill_l}; selection-background-color: {a0}; }}
+QTableView::item {{ padding: 8px 10px; border: none; }}
+QHeaderView::section {{ background: transparent; color: {mut}; border: none; border-bottom: 1px solid {line}; padding: 9px 8px; font-weight: 700; font-size: 11px; }}
+QCheckBox::indicator {{ width: 22px; height: 22px; border-radius: 8px; }}
+QRadioButton {{ spacing: 10px; background: transparent; }}
+QRadioButton::indicator {{ width: 20px; height: 20px; border-radius: 10px; border: 1px solid {line}; background: {fill}; }}
+QRadioButton::indicator:hover {{ border: 1px solid {a1}; }}
+QRadioButton::indicator:checked {{ border: 1px solid {a1}; background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, stop:0 #FFFFFF, stop:0.36 #FFFFFF, stop:0.40 {a1}, stop:1 {a0}); }}
+QScrollBar:vertical {{ width: 8px; margin: 4px 2px; }}
+QScrollBar::handle:vertical {{ border-radius: 4px; min-height: 40px; }}
+QScrollBar:horizontal {{ height: 8px; margin: 2px 4px; }}
+QScrollBar::handle:horizontal {{ border-radius: 4px; }}
+QProgressBar {{ min-height: 14px; max-height: 14px; border-radius: 7px; }}
+QProgressBar::chunk {{ border-radius: 7px; }}
+QSlider::groove:horizontal {{ height: 8px; border-radius: 4px; }}
+QSlider::sub-page:horizontal {{ border-radius: 4px; }}
+QSlider::handle:horizontal {{ width: 20px; height: 20px; margin: -7px 0; border-radius: 11px; }}
+QMenu {{ border-radius: 16px; padding: 8px; }}
+QMenu::item {{ padding: 9px 26px; border-radius: 10px; margin: 1px 2px; }}
+QMenu::item:selected {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 {a0}, stop:1 {a1}); color: #FFFFFF; }}
+QTabBar::tab {{ background: {fill}; border: 1px solid {line}; border-radius: 14px; padding: 7px 18px; margin: 3px; color: {txt}; }}
+QTabBar::tab:hover {{ border: 1px solid {a1}; }}
+QTabBar::tab:selected {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 {a0}, stop:1 {a1}); border: 1px solid {a1}; color: #FFFFFF; font-weight: 700; }}
+QTabWidget::pane {{ border: none; }}
+QGroupBox {{ border: 1px solid {line}; border-radius: 16px; margin-top: 18px; padding: 16px 10px 10px 10px; background: {fill_l}; }}
+QGroupBox::title {{ subcontrol-origin: margin; left: 16px; padding: 0 8px; color: {a1}; font-weight: 700; }}
+QToolButton {{ background: transparent; border: none; border-radius: 10px; padding: 5px; }}
+QToolButton:hover {{ background: {hov}; }}
+QToolTip {{ border-radius: 12px; padding: 7px 12px; }}
 """

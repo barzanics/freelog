@@ -100,5 +100,17 @@ class RadarTests(Base):
         e = radar.earnings(self.db, NOW); self.assertEqual((e["hours_30d"], e["amount_30d"], e["by_project"]), (5.0, 500.0, {"Website": 500.0})); self.assertEqual(e["ahead_value"], 2000.0)
 
 
+    def test_burndown_ideal_actual_projection_and_the_control_data(self):
+        self.p.start = at(-10); self.p.deadline = at(10); self.db.save(self.p)
+        for i in range(4): self.task(f"done{i}", done=True, completed_at=at(-6 + 2 * i), est=120)              # 8 h finished: days -6, -4, -2, 0
+        for i in range(2): self.task(f"open{i}", at(5 + i), est=240)
+        b = radar.burndown(self.db, self.p.id, NOW)
+        self.assertEqual((b["total_h"], b["remaining_h"], len(b["days"]), b["today_index"]), (16.0, 8.0, 21, 10)); self.assertEqual(len(b["actual"]), 11); self.assertEqual(b["actual"][0], 16.0); self.assertEqual(b["actual"][4], 14.0); self.assertEqual(b["actual"][-1], 8.0)
+        self.assertEqual((b["ideal"][0], b["ideal"][-1], len(b["ideal"])), (16.0, 0.0, 21)); self.assertTrue(all(b["actual"][i] >= b["actual"][i + 1] for i in range(len(b["actual"]) - 1)))
+        self.assertGreater(b["velocity_h_per_day"], 0); self.assertGreater(b["projected_end"], TODAY); self.assertEqual(b["deadline"], TODAY + dt.timedelta(days=10))
+        empty = Project(name="Empty"); self.db.save(empty); e = radar.burndown(self.db, empty.id, NOW); self.assertEqual((e["total_h"], e["ideal"], e["projected_end"]), (0.0, None, TODAY)); self.assertEqual(e["days"], [TODAY])
+        c = radar.control(self.db, self.p.id, NOW); self.assertEqual(c["name"], "Website"); self.assertEqual(c["card"]["id"], self.p.id); self.assertIn("baseline_hours", c["scope"]); self.assertNotIn("requests_list", c["scope"]); self.assertEqual(c["awaiting"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

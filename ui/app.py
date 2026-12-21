@@ -29,7 +29,7 @@ from . import routines_ui as ru
 from . import catchup_ui as cuu
 from . import client_reports_ui as crp
 from . import calendar_ui as calui
-from . import fl_shell, news_ui as nws, notify_ui as nfy, radar_ui as rad, tray_menu, triage_ui as tri, vault_ui as vui
+from . import control_ui as ctl, fl_shell, insights_ui as ins, news_ui as nws, notify_ui as nfy, radar_ui as rad, tray_menu, triage_ui as tri, vault_ui as vui
 from ..services import catchup as catchup_svc
 from . import lists_ui as lu
 from . import pages_extra as px
@@ -46,8 +46,8 @@ log = logging.getLogger("worktracker.app")
 
 # (page key, icon). The order is also the order pages are built and stacked.
 NAV = (("dashboard", "dashboard"), ("today", "today"), ("tasks", "tasks"), ("catchup", "flag"), ("lists", "check"), ("board", "board"), ("calendar", "calendar"), ("planner", "planner"), ("matrix", "matrix"),
-       ("projects", "projects"), ("pm", "pm"), ("habits", "habits"), ("routines", "bell"), ("goals", "goals"), ("team", "team"), ("billing", "billing"), ("reports", "reports"), ("client_reports", "reports"),
-       ("analytics", "analytics"), ("screenshots", "screenshots"), ("entries", "list"), ("tools", "tools"), ("triage", "check"), ("radar", "projects"), ("notifications", "bell"), ("news", "star"), ("settings", "settings"), ("vault", "settings"), ("about", "bubble"))
+       ("projects", "projects"), ("pm", "pm"), ("sprints", "pm"), ("habits", "habits"), ("routines", "bell"), ("goals", "goals"), ("team", "team"), ("billing", "billing"), ("reports", "reports"), ("client_reports", "reports"),
+       ("insights", "analytics"), ("analytics", "analytics"), ("screenshots", "screenshots"), ("entries", "list"), ("tools", "tools"), ("triage", "check"), ("radar", "projects"), ("notifications", "bell"), ("news", "star"), ("settings", "settings"), ("vault", "settings"), ("about", "bubble"))
 PAGE_KEYS = tuple(k for k, _ in NAV)
 COLLAPSE_BELOW = 1060
 ONE_COLUMN_BELOW = 900
@@ -118,8 +118,8 @@ class App(MainWindow):
         self.layout_dashboard()
         fl_shell.replace_dashboard(self)
         pn.build_today(self); pn.build_tasks(self); cuu.build_catchup(self); lu.build_lists(self); pn.build_board(self); calui.build_calendar(self); px.build_planner(self); pm.build_matrix(self)
-        pn.build_projects(self); pm.build_pm(self); pn.build_habits_page(self); ru.build_routines(self); pn.build_goals(self); px.build_team(self); self._build_billing()
-        po.build_reports(self); crp.build_client_reports(self); px.build_analytics(self); po.build_screenshots(self); self._build_entries(); pm.build_tools(self); tri.build_triage(self); rad.build_radar(self); nfy.build_notifications(self); nws.build_news(self); po.build_settings_page(self); vui.build_vault(self); fl_shell.build_about(self)
+        pn.build_projects(self); ctl.build_control(self); pm.build_pm(self); pn.build_habits_page(self); ru.build_routines(self); pn.build_goals(self); px.build_team(self); self._build_billing()
+        po.build_reports(self); crp.build_client_reports(self); ins.build_insights(self); px.build_analytics(self); po.build_screenshots(self); self._build_entries(); pm.build_tools(self); tri.build_triage(self); rad.build_radar(self); nfy.build_notifications(self); nws.build_news(self); po.build_settings_page(self); vui.build_vault(self); fl_shell.build_about(self)
         assert self.pages.count() == len(NAV), "page order must match NAV"
         self._wrap_pages_in_scroll_areas()
         self.sidebar.set_active("dashboard")
@@ -272,7 +272,7 @@ class App(MainWindow):
             page = self.pages.widget(i)
             self.pages.removeWidget(page)
             sa = QScrollArea(); sa.setWidgetResizable(True); sa.setFrameShape(QFrame.NoFrame); sa.setWidget(page)
-            sa.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            sa.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
             self.pages.insertWidget(i, sa)
 
     def quick_start(self, title: str, project_id=None, category: str = "general") -> None:
@@ -377,9 +377,9 @@ class App(MainWindow):
     def refresh_visible(self) -> None:
         key = self.current_key()
         fn = {"dashboard": self._refresh_fl_dashboard, "about": lambda: None, "vault": lambda: vui.refresh_vault(self), "triage": lambda: tri.refresh_triage(self), "notifications": lambda: nfy.refresh_notifications(self), "news": lambda: nws.refresh_news(self), "radar": lambda: rad.refresh_radar(self), "today": lambda: pn.refresh_today(self), "tasks": lambda: pn.refresh_tasks(self), "catchup": lambda: cuu.refresh_catchup(self), "lists": lambda: lu.refresh_lists(self), "board": lambda: pn.refresh_board(self), "calendar": lambda: calui.refresh_calendar(self),
-              "planner": lambda: px.refresh_planner(self), "matrix": lambda: pm.refresh_matrix(self), "projects": lambda: pn.refresh_projects(self), "pm": lambda: pm.refresh_pm(self),
+              "planner": lambda: px.refresh_planner(self), "matrix": lambda: pm.refresh_matrix(self), "projects": lambda: pn.refresh_projects(self), "pm": lambda: ctl.refresh_control(self), "sprints": lambda: pm.refresh_pm(self),
               "habits": lambda: pn.refresh_habits_page(self), "routines": lambda: ru.refresh_routines(self), "goals": lambda: pn.refresh_goals(self), "team": lambda: px.refresh_team(self), "billing": self.refresh_billing,
-              "reports": lambda: po.refresh_reports(self), "client_reports": lambda: crp.refresh_client_reports(self), "analytics": lambda: px.refresh_analytics(self), "screenshots": lambda: po.refresh_screenshots(self),
+              "reports": lambda: po.refresh_reports(self), "client_reports": lambda: crp.refresh_client_reports(self), "insights": lambda: ins.refresh_insights(self), "analytics": lambda: px.refresh_analytics(self), "screenshots": lambda: po.refresh_screenshots(self),
               "entries": self.refresh_entries, "tools": lambda: pm.refresh_tools(self)}.get(key)
         if fn is not None:
             try:

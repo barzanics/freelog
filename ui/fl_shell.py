@@ -25,9 +25,9 @@ from .strings import S
 log = logging.getLogger("worktracker.fl_shell")
 PRIMARY = [("dashboard", "home", "داشبورد", "Dashboard", "dashboard"), ("tasks", "tasks", "تسک‌ها", "Tasks", "triage"), ("projects", "folder", "پروژه‌ها", "Projects", "radar"),
            ("calendar", "calendar", "تقویم", "Calendar", "calendar"), ("time_reports", "pie", "گزارش‌های زمان", "Time Reports", "reports"), ("clients", "users", "کلاینت‌ها", "Clients", "billing"),
-           ("insights", "chart", "بینش‌ها", "Insights", "analytics"), ("settings", "gear", "تنظیمات", "Settings", "settings"), ("about", "info", "درباره", "About", "about")]
-GROUPS = {"dashboard": ["dashboard", "notifications"], "tasks": ["triage", "tasks", "today", "lists", "board", "catchup", "matrix", "planner"], "projects": ["radar", "projects", "pm"], "calendar": ["calendar"],
-          "time_reports": ["reports", "entries", "screenshots", "client_reports"], "clients": ["billing", "team"], "insights": ["analytics", "news", "habits", "goals", "routines"], "settings": ["settings", "vault", "tools"], "about": ["about"]}
+           ("insights", "chart", "بینش‌ها", "Insights", "insights"), ("settings", "gear", "تنظیمات", "Settings", "settings"), ("about", "info", "درباره", "About", "about")]
+GROUPS = {"dashboard": ["dashboard", "notifications"], "tasks": ["triage", "tasks", "today", "lists", "board", "catchup", "matrix", "planner"], "projects": ["radar", "projects", "pm", "sprints"], "calendar": ["calendar"],
+          "time_reports": ["reports", "entries", "screenshots", "client_reports"], "clients": ["billing", "team"], "insights": ["insights", "analytics", "news", "habits", "goals", "routines"], "settings": ["settings", "vault", "tools"], "about": ["about"]}
 
 
 def group_of(page_key: str) -> str:

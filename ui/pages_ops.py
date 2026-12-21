@@ -145,9 +145,9 @@ def build_reports(win) -> None:
         r = QWidget(); rl = QHBoxLayout(r); rl.setContentsMargins(0, 0, 0, 0); rl.addWidget(sw); rl.addWidget(QLabel(lab)); rl.addStretch(); s3.add("", r)
     for s in (s1, s2, s3):
         ol.addWidget(s)
-    ol.addStretch(); osa = _scroll(opt); osa.setMinimumWidth(380); osa.setMaximumWidth(460); body.addWidget(osa)
+    ol.addStretch(); osa = _scroll(opt); osa.setMinimumWidth(320); osa.setMaximumWidth(460); osa.setMinimumHeight(360); body.addWidget(osa)
     # ---- preview
-    pv = win.card(); pl = QVBoxLayout(pv); pl.setContentsMargins(16, 14, 16, 14)
+    pv = win.card(); pv.setMinimumWidth(300); pl = QVBoxLayout(pv); pl.setContentsMargins(16, 14, 16, 14)
     win.rp_summary = win.label("", 11); win.rp_summary.setWordWrap(True); win.rp_summary.setTextFormat(Qt.RichText); pl.addWidget(win.rp_summary)
     win.rp_bars = BarChart(win.theme, [str(i) for i in range(1, 32)]); pl.addWidget(win.rp_bars)
     win.rp_donut = Donut(win.theme); pl.addWidget(win.rp_donut)
@@ -157,6 +157,8 @@ def build_reports(win) -> None:
     for label, fmt, ic in ((S["open_in_browser"], "browser", "reports"), ("HTML", "html", "download"), ("Markdown", "md", "download"), ("CSV", "csv", "download"), ("Excel", "xlsx", "download"), ("JSON", "json", "download")):
         b = GlassButton(label, win.theme, primary=(fmt == "browser"), icon=ic); b.clicked.connect(lambda _c=False, f=fmt: _rp_export(win, f)); row.addWidget(b)
     pl.addLayout(row); body.addWidget(pv, 1); lay.addLayout(body, 1)
+    from .focus_widgets import StackWhenNarrow
+    win._rp_flip = StackWhenNarrow(page, body, 1050)                         # options and preview sit side by side when there is room, one under the other when not
     win.rp_data = None
     win.pages.addWidget(page)
     _rp_preset(win, "monthly")

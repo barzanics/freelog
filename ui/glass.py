@@ -13,7 +13,7 @@ import math
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from PyQt5.QtCore import QEasingCurve, QPointF, QPropertyAnimation, QRectF, Qt, QTimer, pyqtProperty
-from PyQt5.QtGui import (QBrush, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient)
+from PyQt5.QtGui import (QBrush, QFontMetricsF, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QRadialGradient)
 from PyQt5.QtWidgets import QCheckBox, QFrame, QPushButton, QWidget
 
 
@@ -457,7 +457,7 @@ class Donut(QWidget):
         self.theme = theme
         self.data: List[Tuple[str, int]] = []
         self._k = 1.0
-        self.setMinimumSize(170, 170)
+        self.setMinimumSize(220, 190)
 
     def _g(self) -> float:
         return self._k
@@ -480,55 +480,114 @@ class Donut(QWidget):
         self.update()
 
     def paintEvent(self, _event) -> None:  # noqa: N802
+        """Donut with its legend (name, time, share), total in the middle; the legend sits beside the ring when there is room, below it when not."""
         p = QPainter(self)
+        p.setLayoutDirection(Qt.LeftToRight)
         p.setRenderHint(QPainter.Antialiasing)
-        side = min(self.width(), self.height()) - 16
-        r = QRectF((self.width() - side) / 2, (self.height() - side) / 2, side, side)
         total = sum(v for _, v in self.data)
-        if total <= 0:
-            p.setPen(self.theme.text(True)); p.drawText(self.rect(), Qt.AlignCenter, "—")
-            return
-        pen_w = side * 0.14
-        a0 = 90 * 16
-        for i, (_, v) in enumerate(self.data):
-            span = int(-v / total * 360 * 16 * self._k)
-            p.setPen(QPen(qcolor(self.theme.chart_colors()[i % 8], 225), pen_w, Qt.SolidLine, Qt.FlatCap))
-            p.drawArc(r.adjusted(pen_w, pen_w, -pen_w, -pen_w), a0, span)
-            a0 += span
+        wide = self.width() >= 330
+        side = min(self.height() - 12, (self.width() * 0.5 if wide else self.width()) - 12) if wide else min(self.width() - 12, self.height() * 0.55)
+        side = max(110.0, side)
+        ring = QRectF(8, 8, side, side) if wide else QRectF((self.width() - side) / 2, 6, side, side)
+        th = side * 0.16
+        rect = ring.adjusted(th / 2, th / 2, -th / 2, -th / 2)
+        p.setPen(QPen(qcolor("#FFFFFF" if self.theme.dark else "#222244", 30), th)); p.drawArc(rect, 0, 360 * 16)
+        if total:
+            ang = 90 * 16
+            for i, (name, v) in enumerate(self.data):
+                span = int(-360 * 16 * (v / total) * self._k)
+                pen = QPen(qcolor(self.PALETTE[i % len(self.PALETTE)]), th); pen.setCapStyle(Qt.FlatCap); p.setPen(pen); p.drawArc(rect, ang, span); ang += span
+        f = QFont(self.font()); f.setBold(True); f.setPointSizeF(max(9.0, side / 9)); p.setFont(f); p.setPen(self.theme.text())
+        p.drawText(ring, int(Qt.AlignCenter), f"{total // 3600}:{total % 3600 // 60:02d}" if total else "—")
+        f.setBold(False); f.setPointSizeF(9.5); p.setFont(f)
+        x0, y0 = (ring.right() + 18, 12.0) if wide else (10.0, ring.bottom() + 10)
+        row_h = 22.0
+        avail_w = (self.width() - x0 - 8)
+        cols = 1 if wide else max(1, int(avail_w // 190))
+        for i, (name, v) in enumerate(self.data):
+            r, c = (i, 0) if wide else divmod(i, cols)
+            x = x0 + c * (avail_w / cols); y = y0 + r * row_h
+            if y + row_h > self.height() + 2:
+                break
+            p.setPen(Qt.NoPen); p.setBrush(qcolor(self.PALETTE[i % len(self.PALETTE)])); p.drawRoundedRect(QRectF(x, y + 5, 11, 11), 4, 4)
+            share = f"{100 * v / total:.0f}%" if total else ""
+            p.setPen(self.theme.text()); label = QFontMetricsF(p.font()).elidedText(name, Qt.ElideRight, max(40.0, avail_w / cols - 112))
+            p.drawText(QRectF(x + 18, y, avail_w / cols - 112, row_h), int(Qt.AlignLeft | Qt.AlignVCenter), label)
+            p.setPen(self.theme.text(True)); p.drawText(QRectF(x + avail_w / cols - 94, y, 94, row_h), int(Qt.AlignRight | Qt.AlignVCenter), f"{v // 3600}:{v % 3600 // 60:02d} · {share}")
+        p.end()
 
 
 class BarChart(QWidget):
-    """Compact gradient bar chart (e.g. 12 Jalali months)."""
+    """Bar chart that says what it shows: grid lines with a value scale, the value on the tallest and on the hovered bar, a tooltip, labels thinned so they never overlap, the three highest bars highlighted."""
 
     def __init__(self, theme: Theme, labels: Sequence[str], parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.theme, self.labels = theme, list(labels)
         self.values: List[float] = [0.0] * len(labels)
-        self.setMinimumHeight(140)
+        self.fmt = lambda v: f"{v:.1f}"
+        self.hover = -1
+        self.setMinimumHeight(170); self.setMinimumWidth(240); self.setMouseTracking(True)
 
-    def set_values(self, v: Sequence[float]) -> None:
+    def set_values(self, v: Sequence[float], fmt=None) -> None:
         self.values = list(v)
+        if fmt is not None:
+            self.fmt = fmt
         self.update()
 
+    def value_text(self, i: int) -> str:
+        return f"{self.labels[i]}: {self.fmt(self.values[i])}" if 0 <= i < len(self.values) else ""
+
+    def label_step(self, width: float, char_w: float = 7.0) -> int:
+        """Show every k-th label so that neighbouring labels never touch."""
+        n = max(1, len(self.values)); longest = max((len(str(x)) for x in self.labels), default=1)
+        return max(1, int(math.ceil((longest * char_w + 8) / max(1.0, width / n))))
+
+    def _geom(self):
+        n = max(1, len(self.values)); left, right, top, bottom = 38, 8, 16, 24
+        return n, left, right, top, bottom, (self.width() - left - right) / n
+
+    def index_at(self, x: float) -> int:
+        n, left, right, top, bottom, bw = self._geom()
+        i = int((x - left) // bw) if bw > 0 else -1
+        i = (n - 1 - i) if self.layoutDirection() == Qt.RightToLeft else i
+        return i if 0 <= i < len(self.values) and x >= left else -1
+
+    def mouseMoveEvent(self, e) -> None:  # noqa: N802
+        i = self.index_at(e.pos().x())
+        if i != self.hover:
+            self.hover = i; self.setToolTip(self.value_text(i)); self.update()
+
+    def leaveEvent(self, e) -> None:  # noqa: N802
+        self.hover = -1; self.update()
+
     def paintEvent(self, _event) -> None:  # noqa: N802
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        n = max(1, len(self.values))
-        mx = max(self.values) if any(self.values) else 1
-        bw = self.width() / n
-        base = self.height() - 22
         rtl = self.layoutDirection() == Qt.RightToLeft
+        p = QPainter(self)
+        p.setLayoutDirection(Qt.LeftToRight)
+        p.setRenderHint(QPainter.Antialiasing)
+        n, left, right, top, bottom, bw = self._geom()
+        mx = max(self.values) if any(self.values) else 1.0
+        plot_h = self.height() - top - bottom
+        f = QFont(self.font()); f.setPointSizeF(8); p.setFont(f)
+        for k in range(5):                                                       # grid + scale
+            y = top + plot_h * (1 - k / 4.0)
+            p.setPen(QPen(qcolor("#FFFFFF" if self.theme.dark else "#222244", 34), 1)); p.drawLine(left, int(y), self.width() - right, int(y))
+            p.setPen(self.theme.text(True)); p.drawText(QRectF(0, y - 8, left - 5, 16), int(Qt.AlignRight | Qt.AlignVCenter), self.fmt(mx * k / 4.0))
+        order = sorted(range(len(self.values)), key=lambda i: -self.values[i])[:3] if any(self.values) else []
+        step = self.label_step(self.width() - left - right)
         for i, v in enumerate(self.values):
-            h = (v / mx) * (base - 8)
             xi = (n - 1 - i) if rtl else i
-            r = QRectF(xi * bw + bw * 0.18, base - h, bw * 0.64, max(2.0, h))
+            h = (v / mx) * plot_h if mx else 0
+            r = QRectF(left + xi * bw + bw * 0.16, top + plot_h - h, bw * 0.68, max(2.0, h))
+            hot = i == self.hover
             g = QLinearGradient(r.topLeft(), r.bottomLeft())
-            g.setColorAt(0, qcolor(self.theme.accents[1], 230)); g.setColorAt(1, qcolor(self.theme.accents[0], 200))
-            p.setBrush(QBrush(g)); p.setPen(Qt.NoPen)
-            p.drawRoundedRect(r, 6, 6)
-            p.setPen(self.theme.text(True))
-            f = QFont(self.font()); f.setPointSize(7); p.setFont(f)
-            p.drawText(QRectF(xi * bw, base + 4, bw, 16), Qt.AlignCenter, self.labels[i])
+            g.setColorAt(0, qcolor(self.theme.accents[1], 255 if (hot or i in order) else 215)); g.setColorAt(1, qcolor(self.theme.accents[0], 235 if (hot or i in order) else 170))
+            p.setBrush(QBrush(g)); p.setPen(QPen(qcolor("#FFFFFF", 200), 1.2) if hot else Qt.NoPen); p.drawRoundedRect(r, min(7.0, bw * 0.3), min(7.0, bw * 0.3))
+            if (hot or (order and i == order[0])) and v:
+                p.setPen(self.theme.text()); p.drawText(QRectF(r.center().x() - 34, r.top() - 16, 68, 14), int(Qt.AlignCenter), self.fmt(v))
+            if i % step == 0:
+                p.setPen(self.theme.text(True)); p.drawText(QRectF(left + xi * bw - 4, top + plot_h + 5, bw + 8, 16), int(Qt.AlignCenter), self.labels[i])
+        p.end()
 
 
 class PomodoroOrb(QWidget):

@@ -14,9 +14,9 @@ from ..core.persian import now_utc, to_tehran
 from . import day_analysis as da, triage as tg
 
 PAGES = {"dashboard": ("داشبورد", "Dashboard"), "triage": ("وضعیت تسک‌ها", "Task Triage"), "tasks": ("تسک‌ها", "Tasks"), "today": ("امروز", "Today"), "lists": ("لیست‌ها", "Lists"), "board": ("برد", "Board"),
-         "catchup": ("عقب‌افتاده‌ها", "Catch-up"), "radar": ("رادار پروژه‌ها", "Project Radar"), "projects": ("پروژه‌ها", "Projects"), "pm": ("مدیریت پروژه", "Project management"), "calendar": ("تقویم", "Calendar"),
+         "catchup": ("عقب‌افتاده‌ها", "Catch-up"), "radar": ("رادار پروژه‌ها", "Project Radar"), "projects": ("پروژه‌ها", "Projects"), "pm": ("کنترل پروژه", "Project control"), "sprints": ("اسپرینت‌ها و گانت", "Sprints & Gantt"), "calendar": ("تقویم", "Calendar"),
          "planner": ("برنامه‌ریز", "Planner"), "matrix": ("ماتریس آیزنهاور", "Eisenhower matrix"), "habits": ("عادت‌ها", "Habits"), "routines": ("روتین‌ها", "Routines"), "goals": ("اهداف", "Goals"), "team": ("تیم", "Team"),
-         "billing": ("صورتحساب", "Billing"), "reports": ("گزارش‌ها", "Reports"), "client_reports": ("گزارش و مشتری‌ها", "Client reports & clients"), "analytics": ("تحلیل‌ها", "Analytics"),
+         "billing": ("صورتحساب", "Billing"), "reports": ("گزارش‌ها", "Reports"), "client_reports": ("گزارش و مشتری‌ها", "Client reports & clients"), "insights": ("بینش‌ها", "Insights"), "analytics": ("تحلیل عمیق", "Deep analytics"),
          "screenshots": ("اسکرین‌شات‌ها", "Screenshots"), "entries": ("ثبت‌ها", "Time entries"), "tools": ("ابزارها", "Tools"), "settings": ("تنظیمات", "Settings"), "vault": ("رمزها", "Passwords"), "notifications": ("اعلان‌ها", "Notifications"), "news": ("اخبار فناوری", "Tech News"), "about": ("درباره", "About")}
 KIND_ORDER = ("page", "task", "project", "client", "event", "message", "attachment", "list")
 

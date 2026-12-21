@@ -8,13 +8,17 @@ Nothing secret is ever written to a log or to settings. A weak master password i
 from __future__ import annotations
 
 import base64
+import csv
 import datetime as dt
+import hashlib
+import hmac
 import json
 import math
 import os
 import re
 import secrets
 import string
+import struct
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -77,6 +81,35 @@ def generate_password(length: int = 20, upper: bool = True, lower: bool = True, 
         out = "".join(pw)
         if not re.search(r"(.)\1{2,}", out):
             return out
+
+
+def normalize_totp(secret: str) -> str:
+    """A base32 two-factor secret ("JBSW Y3DP ...") cleaned and validated; '' for none. Also accepts an otpauth:// link."""
+    s = (secret or "").strip()
+    if not s:
+        return ""
+    if s.lower().startswith("otpauth://"):
+        m = re.search(r"[?&]secret=([A-Za-z2-7=]+)", s)
+        if not m:
+            raise VaultError("This otpauth link has no secret")
+        s = m.group(1)
+    s = re.sub(r"[\s-]", "", s).upper().rstrip("=")
+    if not re.fullmatch(r"[A-Z2-7]{8,128}", s):
+        raise VaultError("The two-factor secret must be base32 letters and digits 2-7")
+    return s
+
+
+def totp_code(secret: str, now: Optional[dt.datetime] = None, digits: int = 6, period: int = 30) -> Dict[str, Any]:
+    """RFC 6238 time-based one-time password (the 6-digit code of Google Authenticator & co.) and the seconds left until it changes."""
+    clean = normalize_totp(secret)
+    if not clean:
+        raise VaultError("No two-factor secret is stored for this entry")
+    key = base64.b32decode(clean + "=" * (-len(clean) % 8))
+    t = int((now or dt.datetime.now(dt.timezone.utc)).timestamp())
+    mac = hmac.new(key, struct.pack(">Q", t // period), hashlib.sha1).digest()
+    off = mac[-1] & 0x0F
+    code = (struct.unpack(">I", mac[off:off + 4])[0] & 0x7FFFFFFF) % (10 ** digits)
+    return {"code": str(code).zfill(digits), "remaining": period - t % period}
 
 
 class Vault:
@@ -169,9 +202,12 @@ class Vault:
         self._key = key
 
     # ---- entries
-    @staticmethod
-    def _plain(e: Dict[str, Any]) -> Dict[str, Any]:
-        return {k: e.get(k, "" if k != "tags" else []) for k in ("site", "url", "username", "password", "notes", "tags")}
+    FIELDS = ("site", "url", "username", "password", "notes", "tags", "favorite", "totp", "used_at", "used_count", "pw_changed_at", "history")
+    DEFAULT = {"tags": [], "history": [], "favorite": False, "used_count": 0}
+
+    @classmethod
+    def _plain(cls, e: Dict[str, Any]) -> Dict[str, Any]:
+        return {k: e.get(k, cls.DEFAULT.get(k, "")) for k in cls.FIELDS}
 
     @staticmethod
     def _check(site: str, url: str) -> None:
@@ -180,13 +216,14 @@ class Vault:
         if url and not re.match(r"^https?://[^\s]+$", url):
             raise VaultError("The address must start with http:// or https://")
 
-    def add(self, site: str, username: str, password: str, url: str = "", notes: str = "", tags: Optional[List[str]] = None) -> str:
+    def add(self, site: str, username: str, password: str, url: str = "", notes: str = "", tags: Optional[List[str]] = None, favorite: bool = False, totp: str = "") -> str:
         key = self._need()
         self._check(site, url)
         if not password:
             raise VaultError("Enter or generate a password")
         eid, now = new_id(), self.clock().isoformat()
-        rec = {"site": site.strip()[:200], "url": url.strip()[:500], "username": username.strip()[:200], "password": password, "notes": notes[:5000], "tags": [t.strip()[:40] for t in (tags or []) if t.strip()][:12]}
+        rec = {**self.DEFAULT, "site": site.strip()[:200], "url": url.strip()[:500], "username": username.strip()[:200], "password": password, "notes": notes[:5000], "tags": [t.strip()[:40] for t in (tags or []) if t.strip()][:12],
+               "favorite": bool(favorite), "totp": normalize_totp(totp), "used_at": "", "used_count": 0, "pw_changed_at": now, "history": []}
         with self.db.transaction() as c:
             c.execute("INSERT INTO vault_entries (id, blob, created_at, updated_at) VALUES (?,?,?,?)", (eid, self._seal(key, json.dumps(rec).encode(), eid.encode()), now, now))
         return eid
@@ -200,18 +237,32 @@ class Vault:
             rec = json.loads(self._open(key, row["blob"], eid.encode()))
         except InvalidTag as exc:
             raise VaultError("This entry is damaged or was tampered with") from exc
-        return {"id": eid, **rec, "created_at": row["created_at"], "updated_at": row["updated_at"]}
+        return {"id": eid, **{k: rec.get(k, self.DEFAULT.get(k, "")) for k in self.FIELDS}, "created_at": row["created_at"], "updated_at": row["updated_at"], "pw_changed_at": rec.get("pw_changed_at") or row["created_at"]}
 
     def update(self, eid: str, **fields: Any) -> Dict[str, Any]:
         cur = self.get(eid)
-        bad = set(fields) - {"site", "url", "username", "password", "notes", "tags"}
+        bad = set(fields) - {"site", "url", "username", "password", "notes", "tags", "favorite", "totp"}
         if bad:
             raise VaultError(f"Unknown field(s): {sorted(bad)}")
+        if "totp" in fields:
+            fields["totp"] = normalize_totp(fields["totp"])
+        if "password" in fields and fields["password"] != cur["password"]:
+            if not fields["password"]:
+                raise VaultError("Enter or generate a password")
+            cur["history"] = ([{"password": cur["password"], "changed_at": cur["pw_changed_at"]}] + list(cur["history"]))[:5]      # the last five passwords stay recoverable
+            cur["pw_changed_at"] = self.clock().isoformat()
         cur.update(fields)
         self._check(cur["site"], cur["url"])
         with self.db.transaction() as c:
             c.execute("UPDATE vault_entries SET blob=?, updated_at=? WHERE id=?", (self._seal(self._need(), json.dumps(self._plain(cur)).encode(), eid.encode()), self.clock().isoformat(), eid))
         return self.get(eid)
+
+    def touch_used(self, eid: str) -> None:
+        """Remember that an entry was just used (copied / opened) - without counting it as an edit."""
+        cur = self.get(eid)
+        cur["used_at"], cur["used_count"] = self.clock().isoformat(), int(cur["used_count"]) + 1
+        with self.db.transaction() as c:
+            c.execute("UPDATE vault_entries SET blob=? WHERE id=?", (self._seal(self._need(), json.dumps(self._plain(cur)).encode(), eid.encode()), eid))
 
     def delete(self, eid: str) -> bool:
         self._need()
@@ -232,7 +283,37 @@ class Vault:
         for e in es:
             by_pw.setdefault(e["password"], []).append(e["id"])
         cutoff = (self.clock() - dt.timedelta(days=old_days)).isoformat()
-        return {"total": len(es), "weak": [e["id"] for e in es if strength(e["password"])["score"] < 2], "reused": [ids for ids in by_pw.values() if len(ids) > 1], "old": [e["id"] for e in es if e["updated_at"] < cutoff]}
+        return {"total": len(es), "weak": [e["id"] for e in es if strength(e["password"])["score"] < 2], "reused": [ids for ids in by_pw.values() if len(ids) > 1], "old": [e["id"] for e in es if (e["pw_changed_at"] or e["updated_at"]) < cutoff]}
+
+    def import_csv(self, path: Path) -> Dict[str, int]:
+        """Bring passwords over from a browser / manager CSV export (Chrome, Edge, Firefox, Bitwarden, 1Password style columns). Rows without a password are skipped; duplicates (same site + user) are skipped."""
+        p = Path(path)
+        if p.stat().st_size > MAX_IMPORT_BYTES:
+            raise VaultError("The file is too large")
+        self._need()
+        pick = lambda row, names: next((row[k].strip() for k in row if k and k.strip().lower() in names and row[k]), "")
+        have = {(e["site"].lower(), e["username"].lower()) for e in self.entries()}
+        added = skipped = invalid = 0
+        try:
+            with open(p, newline="", encoding="utf-8-sig") as fh:
+                for i, row in enumerate(csv.DictReader(fh)):
+                    if i >= 5000:
+                        break
+                    pw, url = pick(row, {"password", "login_password"}), pick(row, {"url", "login_uri", "website", "uri", "web site"})
+                    name = pick(row, {"name", "title", "site"}) or re.sub(r"^https?://(www\.)?", "", url).split("/")[0]
+                    user = pick(row, {"username", "login_username", "login", "user", "email"})
+                    if not pw or not name:
+                        invalid += 1; continue
+                    if (name.lower(), user.lower()) in have:
+                        skipped += 1; continue
+                    try:
+                        self.add(name, user, pw, url if re.match(r"^https?://\S+$", url) else "", pick(row, {"note", "notes", "extra", "comments"}))
+                    except VaultError:
+                        invalid += 1; continue
+                    have.add((name.lower(), user.lower())); added += 1
+        except (UnicodeDecodeError, csv.Error) as exc:
+            raise VaultError("This is not a readable CSV file") from exc
+        return {"added": added, "skipped": skipped, "invalid": invalid}
 
     # ---- independent encrypted export / import
     def export_file(self, path: Path, export_password: str) -> int:

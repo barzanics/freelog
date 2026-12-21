@@ -716,5 +716,6 @@ EN = {
     "radar": 'Project Radar',
     "notifications": 'Notifications',
     "news": 'Tech News',
+    "insights": 'Insights',
     "palette": "Command…", "need_title": "Enter a title",
 }

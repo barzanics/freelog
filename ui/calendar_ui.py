@@ -103,6 +103,7 @@ class TimeGrid(QWidget):
     # ---- painting
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
+        p.setLayoutDirection(Qt.LeftToRight)
         try:
             p.setRenderHint(QPainter.Antialiasing, True); p.setRenderHint(QPainter.TextAntialiasing, True)
             self._paint(p)
@@ -297,6 +298,7 @@ class MonthGrid(QWidget):
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
+        p.setLayoutDirection(Qt.LeftToRight)
         try:
             p.setRenderHint(QPainter.Antialiasing, True)
             w, h = self.width(), self.height(); cw, ch = w / 7.0, (h - 28) / 6.0

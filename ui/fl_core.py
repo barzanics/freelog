@@ -32,6 +32,13 @@ def is_rtl_text(s: str) -> bool:
     return False
 
 
+def draw_flags(align) -> int:
+    """Flags for QPainter.drawText as one plain int: the alignment, centred vertically, and ``AlignAbsolute`` so that Left / Right always mean the physical left / right edge (Qt otherwise swaps them in
+    right-to-left windows). Only documented, long-standing flags are used - nothing that may be missing from a PyQt5 build."""
+    absolute = getattr(Qt, "AlignAbsolute", None)
+    return int(align) | int(Qt.AlignVCenter) | (int(absolute) if absolute is not None else 0)
+
+
 def ltr(s: str) -> str:
     """Keep numbers like ``100 / 1`` or ``-99%`` in their natural order inside right-to-left text."""
     return "\u202a" + str(s) + "\u202c"
@@ -249,7 +256,14 @@ class Card(QWidget):
         elif align == "l" and is_rtl_text(s):                              # Persian text in a left-to-right interface: right edge of its box
             a = Qt.AlignRight
         s = QFontMetricsF(p.font()).elidedText(str(s), Qt.ElideRight, max(4.0, r.width()))
-        p.drawText(r, int(a | Qt.AlignVCenter), s)
+        try:
+            p.setLayoutDirection(Qt.RightToLeft if is_rtl_text(s) else Qt.LeftToRight)                        # each text keeps its own reading direction ...
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            p.drawText(r, draw_flags(a), s)                                                                    # ... while Left / Right stay physical
+        except Exception:  # noqa: BLE001 - whatever happens, the text itself must still appear
+            p.drawText(r, int(a) | int(Qt.AlignVCenter), s)
 
     def tw(self, s: str, size: float, weight: int = W_MED) -> float:
         """Text width in design pixels."""
@@ -269,6 +283,7 @@ class Card(QWidget):
 
     def paintEvent(self, _e) -> None:  # noqa: N802
         p = QPainter(self)
+        p.setLayoutDirection(Qt.LeftToRight)                              # Qt mirrors Left / Right alignment for right-to-left widgets: our alignment is always physical
         try:
             self._hit = []
             p.setRenderHint(QPainter.Antialiasing, True); p.setRenderHint(QPainter.TextAntialiasing, True)

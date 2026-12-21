@@ -111,6 +111,41 @@ class VaultTests(unittest.TestCase):
         v2 = vl.Vault(db2, FAST, 300, self.clock); self.assertTrue(v2.unlock(MASTER)); self.assertEqual((v2.get(eid)["site"], v2.get(eid)["password"]), ("Kept", "Pw-Strong!Passw0rd-1")); db2.close()
 
 
+    def test_two_factor_codes_follow_rfc6238(self):
+        secret = base64.b32encode(b"12345678901234567890").decode()                                   # the RFC 6238 test secret
+        for ts, code in ((59, "287082"), (1111111109, "081804"), (1111111111, "050471"), (1234567890, "005924"), (2000000000, "279037")):
+            self.assertEqual(vl.totp_code(secret, dt.datetime.fromtimestamp(ts, dt.timezone.utc))["code"], code)
+        self.assertEqual(vl.totp_code(secret, dt.datetime.fromtimestamp(59, dt.timezone.utc))["remaining"], 1); self.assertEqual(vl.totp_code(secret, dt.datetime.fromtimestamp(60, dt.timezone.utc))["remaining"], 30)
+        self.assertEqual(vl.normalize_totp(" jbsw y3dp-ehpk 3pxp "), "JBSWY3DPEHPK3PXP"); self.assertEqual(vl.normalize_totp("otpauth://totp/x?secret=jbswy3dpehpk3pxp&issuer=a"), "JBSWY3DPEHPK3PXP"); self.assertEqual(vl.normalize_totp(""), "")
+        for bad in ("short", "not base32 !!!!!!!!", "otpauth://totp/x?issuer=a"):
+            with self.assertRaises(vl.VaultError): vl.normalize_totp(bad)
+
+    def test_favorites_totp_history_last_use_and_age(self):
+        self.v.setup(MASTER); eid = self.v.add("GitHub", "amir", "First-Strong!Passw0rd-1", favorite=True, totp="JBSW Y3DP EHPK 3PXP"); e = self.v.get(eid); self.assertEqual((e["favorite"], e["totp"], e["history"], e["used_count"]), (True, "JBSWY3DPEHPK3PXP", [], 0))
+        self.clock.adv(60); self.v.touch_used(eid); u = self.v.get(eid); self.assertEqual((u["used_count"], u["updated_at"]), (1, e["updated_at"])); self.assertTrue(u["used_at"])      # using it is not an edit
+        self.clock.adv(60); n = self.v.update(eid, password="Second-Strong!Passw0rd-2"); self.assertEqual([h["password"] for h in n["history"]], ["First-Strong!Passw0rd-1"]); self.assertGreater(n["pw_changed_at"], e["pw_changed_at"])
+        same = self.v.update(eid, notes="only a note changed"); self.assertEqual(same["pw_changed_at"], n["pw_changed_at"]); self.assertEqual(len(same["history"]), 1)
+        for i in range(8): self.clock.adv(1); self.v.update(eid, password=f"Rotated-Strong!Passw0rd-{i}-x")
+        self.assertEqual(len(self.v.get(eid)["history"]), 5); self.assertTrue(self.v.update(eid, favorite=False)["favorite"] is False)
+        with self.assertRaises(vl.VaultError): self.v.update(eid, totp="bad")
+        with self.assertRaises(vl.VaultError): self.v.update(eid, password="")
+        self.clock.adv(400 * 86400); self.assertTrue(self.v.unlock(MASTER)); self.v.update(eid, notes="edited a year later, password untouched"); self.assertIn(eid, self.v.audit()["old"])            # age counts from the password change
+
+    def test_old_entries_without_the_new_fields_still_load(self):
+        self.v.setup(MASTER); eid = new_id = "legacy-entry-1"; key = self.v._key
+        blob = self.v._seal(key, json.dumps({"site": "Legacy", "url": "", "username": "u", "password": "Legacy-Strong!Passw0rd", "notes": "", "tags": []}).encode(), eid.encode())
+        self.db.conn.execute("INSERT INTO vault_entries (id, blob, created_at, updated_at) VALUES (?,?,?,?)", (eid, blob, "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00")); self.db.conn.commit()
+        e = self.v.get(eid); self.assertEqual((e["favorite"], e["totp"], e["history"], e["used_count"], e["pw_changed_at"]), (False, "", [], 0, "2026-01-01T00:00:00+00:00")); self.assertEqual(self.v.update(eid, favorite=True)["favorite"], True)
+
+    def test_csv_import_from_browsers_and_managers(self):
+        self.v.setup(MASTER); self.v.add("example.com", "me", "Existing-Strong!Passw0rd-1")
+        f = self.dir / "chrome.csv"; f.write_text("name,url,username,password,note\nexample.com,https://example.com,me,Dup-Strong!Passw0rd-9,dup\ngithub.com,https://github.com/login,amir,Gh-Strong!Passw0rd-2,2fa on\n,https://nopassword.com,x,,\n,https://fromurl.org/a/b,bob,Url-Strong!Passw0rd-3,\nbad-url,javascript:alert(1),eve,Eve-Strong!Passw0rd-4,\n", encoding="utf-8")
+        r = self.v.import_csv(f); self.assertEqual(r, {"added": 3, "skipped": 1, "invalid": 1}); es = {e["site"]: e for e in self.v.entries()}; self.assertEqual(es["github.com"]["notes"], "2fa on"); self.assertIn("fromurl.org", es); self.assertEqual(es["bad-url"]["url"], "")
+        bw = self.dir / "bitwarden.csv"; bw.write_text("folder,favorite,type,name,notes,login_uri,login_username,login_password\n,1,login,Gitlab,,https://gitlab.com,amir,Gl-Strong!Passw0rd-5\n", encoding="utf-8"); self.assertEqual(self.v.import_csv(bw)["added"], 1)
+        junk = self.dir / "junk.csv"; junk.write_bytes(b"\xff\xfe\x00garbage"); 
+        with self.assertRaises(vl.VaultError): self.v.import_csv(junk)
+
+
 class NudgeTests(unittest.TestCase):
     def setUp(self):
         self.db = Database(); set_locale("fa", "jalali")

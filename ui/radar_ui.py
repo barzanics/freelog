@@ -5,7 +5,7 @@ import logging
 from typing import Any, Dict
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
+from PyQt5.QtWidgets import QBoxLayout, QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from ..core.persian import format_jalali, is_gregorian, now_utc, to_fa_digits, to_tehran, tr
 from ..services import radar
@@ -47,11 +47,11 @@ class ProjectCardW(QFrame):
         lay = QHBoxLayout(self); lay.setContentsMargins(14, 12, 14, 12); lay.setSpacing(14)
         lay.addWidget(Ring(c["score"], col, 64))
         mid = QVBoxLayout(); mid.setSpacing(4)
-        top = QHBoxLayout(); n = QLabel(c["name"]); n.setStyleSheet("font-size:16px;font-weight:800;background:transparent;"); n.setAlignment(Qt.AlignLeading | Qt.AlignVCenter); top.addWidget(n, 1); top.addWidget(chip(_t(STATUS_TEXT[c["status"]]), col, True)); mid.addLayout(top)
+        top = QHBoxLayout(); n = QLabel(c["name"]); n.setStyleSheet("font-size:16px;font-weight:800;background:transparent;"); n.setAlignment(Qt.AlignLeading | Qt.AlignVCenter); n.setWordWrap(True); top.addWidget(n, 1); top.addWidget(chip(_t(STATUS_TEXT[c["status"]]), col, True)); mid.addLayout(top)
         bar = StackBar(parts_of(c["breakdown"]), 12); mid.addWidget(bar)
-        l = QLabel(legend(c["breakdown"]) + "   ·   " + to_fa_digits(tr(f"{c['done_pct']:.0f}٪ انجام‌شده", f"{c['done_pct']:.0f}% done"))); l.setStyleSheet("color:#CFE0FF;font-size:11.5px;background:transparent;"); l.setAlignment(Qt.AlignLeading | Qt.AlignVCenter); mid.addWidget(l)
+        l = QLabel(legend(c["breakdown"]) + "   ·   " + to_fa_digits(tr(f"{c['done_pct']:.0f}٪ انجام‌شده", f"{c['done_pct']:.0f}% done"))); l.setStyleSheet("color:#CFE0FF;font-size:11.5px;background:transparent;"); l.setAlignment(Qt.AlignLeading | Qt.AlignVCenter); l.setWordWrap(True); mid.addWidget(l)
         why = c["drivers"][0]["detail"] if c["drivers"] else tr("همه‌چیز طبق برنامه است", "Everything is on track")
-        w = QLabel(deadline_text(c) + "   ·   " + why); w.setStyleSheet(f"color:{col if c['drivers'] else '#8DA3DB'};font-size:11.5px;font-weight:600;background:transparent;"); w.setAlignment(Qt.AlignLeading | Qt.AlignVCenter); mid.addWidget(w)
+        w = QLabel(deadline_text(c) + "   ·   " + why); w.setStyleSheet(f"color:{col if c['drivers'] else '#8DA3DB'};font-size:11.5px;font-weight:600;background:transparent;"); w.setAlignment(Qt.AlignLeading | Qt.AlignVCenter); w.setWordWrap(True); mid.addWidget(w)
         lay.addLayout(mid, 1)
 
     def mousePressEvent(self, e) -> None:  # noqa: N802
@@ -81,14 +81,19 @@ def run_action(win, pid: str, a: Dict[str, Any]) -> None:
         win.tri_state.update(bucket=None, project=pid); win.goto("triage")
 
 
+class RadarPage(QWidget):
+    def resizeEvent(self, e) -> None:  # noqa: N802
+        self.root.setDirection(QBoxLayout.TopToBottom if self.width() < 1000 else QBoxLayout.LeftToRight); super().resizeEvent(e)
+
+
 def build_radar(win) -> None:
     win.rad_sel = None
-    page = QWidget(); root = QHBoxLayout(page); root.setContentsMargins(4, 4, 4, 4); root.setSpacing(12)
+    page = RadarPage(); root = QBoxLayout(QBoxLayout.LeftToRight, page); page.root = root; root.setContentsMargins(4, 4, 4, 4); root.setSpacing(12)
     left = QVBoxLayout(); win.rad_head = win.label("", 11, muted=True); win.rad_head.setWordWrap(True); left.addWidget(win.rad_head)
-    sa = QScrollArea(); sa.setWidgetResizable(True); sa.setFrameShape(QFrame.NoFrame); sa.setMinimumWidth(380)
+    sa = QScrollArea(); sa.setWidgetResizable(True); sa.setFrameShape(QFrame.NoFrame); sa.setMinimumWidth(300); sa.setMinimumHeight(360)
     win.rad_body = QWidget(); win.rad_list = QVBoxLayout(win.rad_body); win.rad_list.setSpacing(10); win.rad_list.setContentsMargins(0, 0, 6, 0); sa.setWidget(win.rad_body); left.addWidget(sa, 1)
     root.addLayout(left, 5)
-    sb = QScrollArea(); sb.setWidgetResizable(True); sb.setFrameShape(QFrame.NoFrame); sb.setMinimumWidth(360)
+    sb = QScrollArea(); sb.setWidgetResizable(True); sb.setFrameShape(QFrame.NoFrame); sb.setMinimumWidth(300); sb.setMinimumHeight(420)
     win.rad_detail_w = QWidget(); win.rad_detail = QVBoxLayout(win.rad_detail_w); win.rad_detail.setSpacing(10); sb.setWidget(win.rad_detail_w); root.addWidget(sb, 6)
     win.pages.addWidget(page)
 
@@ -120,7 +125,7 @@ def refresh_radar(win) -> None:
 def _detail(win, c: Dict[str, Any]) -> None:
     col = STATUS_COLOR[c["status"]]; L = win.rad_detail
     head = QHBoxLayout(); head.addWidget(Ring(c["score"], col, 84, thickness=9))
-    t = QVBoxLayout(); n = win.label(c["name"], 18, True); t.addWidget(n); t.addWidget(win.label(to_fa_digits(tr(f"امتیاز سلامت {c['score']} از ۱۰۰ — {_t(STATUS_TEXT[c['status']])}", f"Health {c['score']}/100 — {_t(STATUS_TEXT[c['status']])}")), 11, muted=True)); head.addLayout(t, 1); L.addLayout(head)
+    t = QVBoxLayout(); n = win.label(c["name"], 18, True); n.setWordWrap(True); t.addWidget(n);  _h = win.label(to_fa_digits(tr(f"امتیاز سلامت {c['score']} از ۱۰۰ — {_t(STATUS_TEXT[c['status']])}", f"Health {c['score']}/100 — {_t(STATUS_TEXT[c['status']])}")), 11, muted=True); _h.setWordWrap(True); t.addWidget(_h); head.addLayout(t, 1); L.addLayout(head)
     L.addWidget(StackBar(parts_of(c["breakdown"]), 16)); lg = win.label(legend(c["breakdown"]), 10.5, muted=True); lg.setWordWrap(True); L.addWidget(lg)
     facts = [deadline_text(c)]
     if c["projected"]:

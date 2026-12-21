@@ -653,6 +653,92 @@ class UiStubTests(unittest.TestCase):
         row = nc.inbox(self.db)[0]; notify_ui.Card(w, row, lambda: None); nc.snooze(self.db, row["id"], 60); nc.mark_all_read(self.db); notify_ui.refresh_notifications(w); self.assertEqual(w.header.bell, 0)
         w.goto("news"); w.goto("notifications"); self.assertNoLoggedErrors()
 
+    def test_project_control_page_and_the_painter_keeps_physical_alignment(self):
+        import datetime as _dt
+        from worktracker.core.models import Project, Status, TimeEntry as TE
+        from worktracker.core.persian import now_utc as _now
+        from worktracker.ui import control_ui, fl_core
+        w = self.win; now = _now(); p = Project(name="Control Proj", start=now - _dt.timedelta(days=12), deadline=now + _dt.timedelta(days=9)); self.db.save(p)
+        for i in range(3): self.db.save(TE(title=f"d{i}", start_utc=now - _dt.timedelta(days=10), status=Status.DONE, column="done", completed_at=now - _dt.timedelta(days=6 - i), project_id=p.id, estimated_min=180, created_at=now - _dt.timedelta(days=11)))
+        self.db.save(TE(title="open", start_utc=now - _dt.timedelta(days=10), status=Status.PLANNED, project_id=p.id, estimated_min=300, due_utc=now + _dt.timedelta(days=4), created_at=now - _dt.timedelta(days=11)))
+        w.goto("pm"); control_ui.refresh_control(w); self.assertEqual(w.ctl_sel is not None, True); w.ctl_sel = p.id; control_ui.refresh_control(w)
+        d = control_ui.radar.control(self.db, p.id, now); self.assertEqual(d["burndown"]["total_h"], 14.0); self.assertEqual(control_ui.legend(d["card"]["breakdown"]).count("·"), 4)
+        control_ui._tasks(w); self.assertEqual(w.tri_state["project"], p.id)
+        src = open(fl_core.__file__, encoding="utf-8").read(); self.assertIn("p.setLayoutDirection(Qt.LeftToRight)", src); self.assertNotIn("TextForce", src)         # alignment must stay physical in right-to-left windows
+        self.assertNoLoggedErrors()
+
+    def test_password_page_rows_copy_buttons_filters_totp_and_clipboard(self):
+        import base64, datetime as _dt
+        from worktracker.services import vault as vl
+        from worktracker.ui import vault_ui as vu
+        w = self.win; clip = {"text": None}; vu.set_clipboard = lambda t: clip.__setitem__("text", t); vu.clear_clipboard_if = lambda t: clip.__setitem__("text", None) if clip["text"] == t else None
+        w.vault = None; w.db.conn.execute("DELETE FROM vault_entries"); w.db.conn.execute("DELETE FROM vault_meta"); w.db.conn.commit()
+        vu.refresh_vault(w); self.assertFalse(vu.vault(w).exists())
+        with self.assertRaises(vl.VaultError): vu.create_vault_ui(w, "Correct-Horse-Battery-staple-7!", "mismatch")
+        vu.create_vault_ui(w, "Correct-Horse-Battery-staple-7!", "Correct-Horse-Battery-staple-7!")
+        sec = base64.b32encode(b"12345678901234567890").decode()
+        a = vu.save_entry_values(w, {"site": "GitHub", "username": "amir", "password": vl.generate_password(24), "url": "https://github.com", "tags": "dev, work", "favorite": True, "totp": sec})
+        b = vu.save_entry_values(w, {"site": "Weak Site", "username": "bob", "password": "password1"}); c = vu.save_entry_values(w, {"site": "Twin A", "username": "x", "password": "Shared-Strong!Passw0rd-9"}); d = vu.save_entry_values(w, {"site": "Twin B", "username": "y", "password": "Shared-Strong!Passw0rd-9"})
+        self.assertEqual(vu.copy_secret(w, a, "password"), w.vault.get(a)["password"]); self.assertEqual(clip["text"], w.vault.get(a)["password"]); self.assertEqual(vu.copy_secret(w, a, "username"), "amir"); self.assertEqual(clip["text"], "amir")
+        code = vu.copy_secret(w, a, "totp"); self.assertEqual((len(code), code.isdigit(), clip["text"]), (6, True, code)); self.assertEqual(w.vault.get(a)["used_count"], 3); self.assertTrue(w._clip["until"] > __import__("time").time())
+        with self.assertRaises(vl.VaultError): vu.copy_secret(w, b, "totp")                                                    # no two-factor secret stored
+        with self.assertRaises(KeyError): vu.copy_secret(w, "nope", "password")
+        au = w.vault.audit(); es = w.vault.entries()
+        names = lambda **kw: [e["site"] for e in vu.filter_entries(es, au, **kw)]
+        self.assertEqual(names(), ["GitHub", "Twin A", "Twin B", "Weak Site"]); self.assertEqual(names(flt="fav"), ["GitHub"]); self.assertEqual(names(flt="weak"), ["Weak Site"]); self.assertEqual(names(flt="reused"), ["Twin A", "Twin B"]); self.assertEqual(names(flt="totp"), ["GitHub"])
+        self.assertEqual(names(query="AMIR"), ["GitHub"]); self.assertEqual(names(tag="work"), ["GitHub"]); self.assertEqual(names(sort="weakest")[0], "Weak Site"); self.assertEqual(names(sort="recent")[0], "GitHub"); self.assertEqual(names(query="zzz"), [])
+        old = (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=800)).isoformat(); self.assertIn("سال", vu.age_text(old)); self.assertIn("ماه", vu.age_text((_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=400)).isoformat())); self.assertEqual(vu.age_text("garbage"), "")
+        vu.refresh_vault(w); w.vault_filter["flt"] = "weak"; vu.refresh_vault(w); w.vault_filter["flt"] = "all"; vu.vault_tick(w)
+        row = vu.VaultRow(w, w.vault.get(a), {"weak": False, "reused": False, "old": False}, lambda: None); row.tick(); row.copy("password"); row.reveal(); vu.HistoryDialog(w, w.vault.get(a))
+        w.vault.update(a, password="Brand-New-Strong!Passw0rd-1"); self.assertEqual(len(w.vault.get(a)["history"]), 1); w.vault.lock(); vu.refresh_vault(w); self.assertTrue(vu.unlock_ui(w, "Correct-Horse-Battery-staple-7!"))
+        vu.vault_tick(w); self.assertNoLoggedErrors()
+
+    def test_bar_chart_labels_never_overlap_and_reports_page_stacks_when_narrow_and_stylesheet_is_valid(self):
+        from worktracker.ui import glass, qss
+        ch = glass.BarChart(self.win.theme, [str(i) for i in range(1, 32)]); ch.set_values([float(i % 7) for i in range(31)], fmt=lambda v: f"{v:.0f}h")
+        self.assertEqual(ch.value_text(3), "4: 3h"); self.assertEqual(ch.value_text(99), ""); wide = ch.label_step(1000); narrow = ch.label_step(300); self.assertLessEqual(wide, narrow); self.assertGreaterEqual(narrow, 2)
+        self.assertEqual(glass.BarChart(self.win.theme, ["Jan", "Feb"]).label_step(600), 1)
+        css = qss.build_qss(self.win.theme); self.assertEqual(css.count("{"), css.count("}")); self.assertNotIn("{fill", css); self.assertNotIn("{a0", css); self.assertIn("QRadioButton::indicator:checked", css); self.assertIn("QGroupBox::title", css)
+        w = self.win; w.goto("reports"); self.assertTrue(w.__dict__.get("_rp_flip") is not None); self.assertNoLoggedErrors()
+
+    def test_text_flags_are_plain_ints_and_every_text_helper_still_draws(self):
+        from worktracker.ui import fl_core
+        f = fl_core.draw_flags(fl_core.Qt.AlignRight); self.assertIsInstance(f, int); self.assertIsInstance(fl_core.draw_flags(fl_core.Qt.AlignLeft), int)
+        src = open(fl_core.__file__, encoding="utf-8").read(); self.assertNotIn("TextForce", src); self.assertIn("AlignAbsolute", src)                  # flags that may be missing from a PyQt5 build blanked every card once - never again
+        self.assertIn("p.drawText(r, draw_flags(a), s)", src)                                       # T() uses the safe helper
+
+    def test_insights_page_periods_findings_and_helpers(self):
+        import datetime as _dt
+        from worktracker.core.models import Project, Status, TimeEntry as TE
+        from worktracker.core.persian import now_utc as _now
+        from worktracker.ui import insights_ui as iu
+        w = self.win; now = _now(); p = Project(name="Insight Proj", rate_per_hour=80.0); self.db.save(p)
+        for i in range(6): self.db.save(TE(title="w", start_utc=now - _dt.timedelta(days=i, hours=5), end_utc=now - _dt.timedelta(days=i, hours=2), duration_sec=3 * 3600, status=Status.DONE, project_id=p.id, billable=True))
+        for i in range(4): self.db.save(TE(title="t", start_utc=now - _dt.timedelta(days=i + 2), status=Status.DONE, column="done", completed_at=now - _dt.timedelta(days=i + 1), project_id=p.id, estimated_min=60, duration_sec=5400))
+        w.goto("insights"); iu.refresh_insights(w)
+        for d in iu.PERIODS: iu._set_days(w, d)
+        self.assertEqual(w.ins_days, 90); self.assertEqual(iu.fmt_delta(25.0), " ▲25%"); self.assertEqual(iu.fmt_delta(-10.0), " ▼10%"); self.assertEqual(iu.fmt_delta(None), ""); self.assertEqual(iu.hour_labels()[3], "03"); self.assertEqual(iu.hour_labels()[4], ""); self.assertEqual(len(iu.hour_labels()), 24)
+        self.assertEqual(iu.fmt_money(12345.6), "12,346"); self.assertEqual(w.sidebar.active, "insights")
+        self.assertNoLoggedErrors()
+
+    def test_donut_collects_the_top_items_and_its_legend_code_is_present(self):
+        from worktracker.ui import glass
+        d = glass.Donut(self.win.theme); d.set_data({f"p{i}": 3600 * (10 - i) for i in range(10)})
+        self.assertEqual(len(d.data), 8); self.assertEqual(d.data[-1], ("…", sum(3600 * (10 - i) for i in range(7, 10)))); self.assertEqual([n for n, _v in d.data[:3]], ["p0", "p1", "p2"])
+        self.assertIn("Donut with its legend", open(glass.__file__, encoding="utf-8").read()); self.assertNoLoggedErrors()
+
+    def test_donut_collects_the_top_items_and_its_legend_code_is_present(self):
+        from worktracker.ui import glass
+        d = glass.Donut(self.win.theme); d.set_data({f"p{i}": 3600 * (10 - i) for i in range(10)}); self.assertEqual(len(d.data), 8); self.assertEqual(d.data[-1][0], "…"); self.assertEqual(d.data[-1][1], sum(3600 * (10 - i) for i in range(7, 10)))
+        src = open(glass.__file__, encoding="utf-8").read(); self.assertIn("Donut with its legend", src); self.assertNoLoggedErrors()
+
+    def test_no_source_file_uses_qt_flags_that_may_not_exist_in_pyqt5(self):
+        import pathlib
+        banned = ("TextForceLeftToRight", "TextForceRightToLeft")
+        root = pathlib.Path(__file__).resolve().parents[1]
+        bad = [f"{p.relative_to(root)}:{n}" for p in root.rglob("*.py") if "tests" not in p.parts for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if any(b in line for b in banned)]
+        self.assertEqual(bad, [])
+
     def test_sankey_layout_and_date_parsing(self):
         from worktracker.ui import glass, pm_pages as pm
         lay = glass.SankeyWidget.layout_nodes({"a": 3.0, "b": 1.0}, 106.0, gap=6.0)
